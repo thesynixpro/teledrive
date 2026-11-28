@@ -47,14 +47,42 @@ jobs:
           exit 0
 
       - name: Build debug APK
+        id: build
+        continue-on-error: true
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
           gradle --version
-          gradle wrapper --gradle-version 8.9
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          gradle wrapper --gradle-version 8.9 || true
+          chmod +x gradlew || true
+          set -o pipefail
+          ./gradlew --no-daemon assembleDebug 2>&1 | tee gradle-build.log
+          exit "${PIPESTATUS[0]}"
+
+      # Temporary: writes the compiler errors back into the repository so they can
+      # be inspected without authenticated access to the Actions logs.
+      - name: Publish diagnostics on failure
+        if: steps.build.outcome == 'failure'
+        run: |
+          {
+            echo "# CI diagnostics"
+            echo
+            echo "Run ${{ github.run_id }} attempt ${{ github.run_attempt }}"
+            echo
+            echo '```'
+            grep -nE "^e: |^w: |error:|Error:|FAILURE:|What went wrong|A problem occurred|Caused by:|FAILED|Could not resolve|requires (libraries|compileSdk)|Unresolved reference|Type mismatch|Overload resolution|None of the following|e: file" gradle-build.log | head -n 400 || echo "no matching lines"
+            echo '```'
+          } > CI_DIAGNOSTICS.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CI_DIAGNOSTICS.md
+          git commit -m "CI diagnostics for run ${{ github.run_number }} [skip ci]" || true
+          git push || true
+
+      - name: Fail if the build failed
+        if: steps.build.outcome == 'failure'
+        run: exit 1
 
       - name: Verify APK
         run: |
@@ -71,7 +99,7 @@ jobs:
 
             Commit: ${{ github.sha }}
 
-            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
+            TDLib-based Telegram login (phone / code / two-step password), the
             private storage channel and encrypted chunked transfers are implemented.
             Sign in from the app's Home screen to use them.
           files: app/build/outputs/apk/debug/app-debug.apk
