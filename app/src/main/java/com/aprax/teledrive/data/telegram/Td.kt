@@ -62,6 +62,16 @@ internal object Td {
     fun getObject(target: Any, field: String): Any? = get(target, field)
 
     /**
+     * The declared type of a public field, or null when the field is absent.
+     *
+     * Needed where a field changed shape between TDLib releases and the caller
+     * must build a value the bundled schema actually accepts.
+     */
+    fun fieldType(target: Any, field: String): Class<*>? = runCatching {
+        target.javaClass.getField(field).type
+    }.getOrNull()
+
+    /**
      * Builds a TdApi function (a `Function` subclass) by class name with the
      * given fields.
      *
