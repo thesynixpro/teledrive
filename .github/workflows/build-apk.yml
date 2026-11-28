@@ -60,8 +60,8 @@ jobs:
           ./gradlew --no-daemon assembleDebug 2>&1 | tee gradle-build.log
           exit "${PIPESTATUS[0]}"
 
-      # Temporary: writes the compiler errors back into the repository so they can
-      # be inspected without authenticated access to the Actions logs.
+      # Temporary: writes the compiler output back into the repository so it can be
+      # inspected without authenticated access to the Actions logs.
       - name: Publish diagnostics on failure
         if: steps.build.outcome == 'failure'
         run: |
@@ -70,8 +70,10 @@ jobs:
             echo
             echo "Run ${{ github.run_id }} attempt ${{ github.run_attempt }}"
             echo
+            echo "log lines: $(wc -l < gradle-build.log 2>/dev/null || echo 0)"
+            echo
             echo '```'
-            grep -nE "^e: |^w: |error:|Error:|FAILURE:|What went wrong|A problem occurred|Caused by:|FAILED|Could not resolve|requires (libraries|compileSdk)|Unresolved reference|Type mismatch|Overload resolution|None of the following|e: file" gradle-build.log | head -n 400 || echo "no matching lines"
+            tail -n 300 gradle-build.log 2>/dev/null || echo "gradle-build.log is missing"
             echo '```'
           } > CI_DIAGNOSTICS.md
           git config user.name "github-actions[bot]"
