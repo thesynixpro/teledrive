@@ -1,57 +1,112 @@
 # CI diagnostics
 
-Run 46163955981 attempt 1
+Run 46165009485 attempt 1
 
-log lines: 1583
+log lines: 280
 
 ```
-public operator fun <T> Iterable<TypeVariable(T)>.minus(elements: Iterable<TypeVariable(T)>): List<TypeVariable(T)> defined in kotlin.collections
-public operator fun <T> Iterable<TypeVariable(T)>.minus(elements: Sequence<TypeVariable(T)>): List<TypeVariable(T)> defined in kotlin.collections
-public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.minus(key: TypeVariable(K)): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
-public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.minus(keys: Array<out TypeVariable(K)>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
-public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.minus(keys: Iterable<TypeVariable(K)>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
-public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.minus(keys: Sequence<TypeVariable(K)>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
-public operator fun <T> Set<TypeVariable(T)>.minus(element: TypeVariable(T)): Set<TypeVariable(T)> defined in kotlin.collections
-public operator fun <T> Set<TypeVariable(T)>.minus(elements: Array<out TypeVariable(T)>): Set<TypeVariable(T)> defined in kotlin.collections
-public operator fun <T> Set<TypeVariable(T)>.minus(elements: Iterable<TypeVariable(T)>): Set<TypeVariable(T)> defined in kotlin.collections
-public operator fun <T> Set<TypeVariable(T)>.minus(elements: Sequence<TypeVariable(T)>): Set<TypeVariable(T)> defined in kotlin.collections
-public operator fun <T> Sequence<TypeVariable(T)>.minus(element: TypeVariable(T)): Sequence<TypeVariable(T)> defined in kotlin.sequences
-public operator fun <T> Sequence<TypeVariable(T)>.minus(elements: Array<out TypeVariable(T)>): Sequence<TypeVariable(T)> defined in kotlin.sequences
-public operator fun <T> Sequence<TypeVariable(T)>.minus(elements: Iterable<TypeVariable(T)>): Sequence<TypeVariable(T)> defined in kotlin.sequences
-public operator fun <T> Sequence<TypeVariable(T)>.minus(elements: Sequence<TypeVariable(T)>): Sequence<TypeVariable(T)> defined in kotlin.sequences, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (31:17)), ScriptCompilationError(message=Function invocation 'version(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (31:18)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public infix fun PluginDependencySpec.version(version: String?): PluginDependencySpec defined in org.gradle.kotlin.dsl
-public infix fun PluginDependencySpec.version(version: Provider<String>): PluginDependencySpec defined in org.gradle.kotlin.dsl, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (31:18)), ScriptCompilationError(message=Unresolved reference: name, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (33:9)), ScriptCompilationError(message=Classifier 'Set' does not have a companion object, and thus must be initialized here, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (33:15)), ScriptCompilationError(message=Unresolved reference: Android, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (33:22)), ScriptCompilationError(message=Unresolved reference: uses, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (34:9)), ScriptCompilationError(message=Unresolved reference: android, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (34:15)), ScriptCompilationError(message=Unresolved reference: actions, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (34:23)), ScriptCompilationError(message=Unresolved reference: setup, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (34:31)), ScriptCompilationError(message=Unresolved reference: v4, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (34:45)), ScriptCompilationError(message=Unresolved reference: name, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (36:9)), ScriptCompilationError(message=Unresolved reference: Accept, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (36:15)), ScriptCompilationError(message=Unresolved reference: licenses, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (36:30)), ScriptCompilationError(message=Unresolved reference: install, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (36:43)), ScriptCompilationError(message=Unresolved reference: packages, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (36:55)), ScriptCompilationError(message=Function invocation 'run(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (37:9)), ScriptCompilationError(message=Not enough information to infer type variable R, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (37:9)), ScriptCompilationError(message=No value passed for parameter 'block', location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (37:9)), ScriptCompilationError(message=Function invocation 'set(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (38:11)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public inline operator fun kotlin.text.StringBuilder /* = java.lang.StringBuilder */.set(index: Int, value: Char): Unit defined in kotlin.text, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (38:11)), ScriptCompilationError(message=Unresolved reference: e, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (38:16)), ScriptCompilationError(message=Unresolved reference: SDKMGR, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (39:11)), ScriptCompilationError(message=Unresolved reference: z, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (40:17)), ScriptCompilationError(message=Unresolved reference: SDKMGR, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (40:21)), ScriptCompilationError(message=Function invocation 'then(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (40:32)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public infix fun <T> kotlin.Comparator<TypeVariable(T)> /* = java.util.Comparator<TypeVariable(T)> */.then(comparator: kotlin.Comparator<in TypeVariable(T)> /* = java.util.Comparator<in TypeVariable(T)> */): kotlin.Comparator<TypeVariable(T)> /* = java.util.Comparator<TypeVariable(T)> */ defined in kotlin.comparisons, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (40:32)), ScriptCompilationError(message=Unresolved reference: SDKMGR, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (41:13)), ScriptCompilationError(message=Unresolved reference: fi, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (42:11)), ScriptCompilationError(message=Unresolved reference: echo, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (43:11)), ScriptCompilationError(message=Unresolved reference: SDKMGR, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (43:31)), ScriptCompilationError(message=Unresolved reference: yes, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (44:11)), ScriptCompilationError(message=Unresolved reference: SDKMGR, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (44:19)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public inline operator fun BigDecimal.dec(): BigDecimal defined in kotlin
-public inline operator fun BigInteger.dec(): BigInteger defined in kotlin, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (44:27)), ScriptCompilationError(message=Unresolved reference: yes, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (45:11)), ScriptCompilationError(message=Unresolved reference: SDKMGR, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (45:19)), ScriptCompilationError(message=Type mismatch: inferred type is String but Boolean was expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (45:67)), ScriptCompilationError(message=Unresolved reference: echo, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (46:11)), ScriptCompilationError(message=Unresolved reference: ANDROID_HOME, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (46:31)), ScriptCompilationError(message=Unresolved reference: exit, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (47:11)), ScriptCompilationError(message=Unresolved reference: name, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (49:9)), ScriptCompilationError(message=Unresolved reference: Build, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (49:15)), ScriptCompilationError(message=Unresolved reference: APK, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (49:27)), ScriptCompilationError(message=Unresolved reference: env, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (50:9)), ScriptCompilationError(message=Unresolved reference: TELEGRAM_API_ID, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (51:11)), ScriptCompilationError(message=Unresolved reference: secrets, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (51:32)), ScriptCompilationError(message=Unresolved reference: TELEGRAM_API_HASH, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (52:11)), ScriptCompilationError(message=Unresolved reference: secrets, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (52:34)), ScriptCompilationError(message=Function invocation 'run(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (53:9)), ScriptCompilationError(message=Not enough information to infer type variable R, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (53:9)), ScriptCompilationError(message=No value passed for parameter 'block', location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (53:9)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public inline operator fun BigDecimal.dec(): BigDecimal defined in kotlin
-public inline operator fun BigInteger.dec(): BigInteger defined in kotlin, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (54:18)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public inline operator fun BigDecimal.dec(): BigDecimal defined in kotlin
-public inline operator fun BigInteger.dec(): BigInteger defined in kotlin, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (55:26)), ScriptCompilationError(message=Function invocation 'version(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (55:35)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public infix fun PluginDependencySpec.version(version: String?): PluginDependencySpec defined in org.gradle.kotlin.dsl
-public infix fun PluginDependencySpec.version(version: Provider<String>): PluginDependencySpec defined in org.gradle.kotlin.dsl, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (55:35)), ScriptCompilationError(message=Unresolved reference: chmod, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (56:11)), ScriptCompilationError(message=Unresolved reference: x, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (56:18)), ScriptCompilationError(message=Unresolved reference: no, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (57:23)), ScriptCompilationError(message=Variable expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (57:23)), ScriptCompilationError(message=Unresolved reference: daemon, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (57:26)), ScriptCompilationError(message=Unresolved reference: name, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (59:9)), ScriptCompilationError(message=Unresolved reference: Verify, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (59:15)), ScriptCompilationError(message=Function invocation 'run(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (60:9)), ScriptCompilationError(message=No value passed for parameter 'block', location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (60:9)), ScriptCompilationError(message=Unresolved reference: test, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (61:11)), ScriptCompilationError(message=Unresolved reference: s, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (61:17)), ScriptCompilationError(message=Function invocation 'debug(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (61:51)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public inline fun CompileOptions.debug(vararg debugArgs: Pair<String, Any?>): CompileOptions defined in org.gradle.kotlin.dsl, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (61:51)), ScriptCompilationError(message=Unresolved reference: ls, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (62:11)), ScriptCompilationError(message=Unresolved reference: lh, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (62:15)), ScriptCompilationError(message=Function invocation 'debug(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (62:50)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public inline fun CompileOptions.debug(vararg debugArgs: Pair<String, Any?>): CompileOptions defined in org.gradle.kotlin.dsl, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (62:50)), ScriptCompilationError(message=Unresolved reference: name, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (64:9)), ScriptCompilationError(message=Unresolved reference: Publish, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (64:15)), ScriptCompilationError(message=Function invocation 'to(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (64:27)), ScriptCompilationError(message=No value passed for parameter 'that', location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (64:27)), ScriptCompilationError(message=Unresolved reference: Latest, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (64:37)), ScriptCompilationError(message=Unresolved reference: uses, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (65:9)), ScriptCompilationError(message=Unresolved reference: softprops, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (65:15)), ScriptCompilationError(message=Unresolved reference: action, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (65:25)), ScriptCompilationError(message=Unresolved reference: gh, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (65:32)), ScriptCompilationError(message=Unresolved reference: v2, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (65:43)), ScriptCompilationError(message=Function invocation 'with(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (66:9)), ScriptCompilationError(message=Not enough information to infer type variable T, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (66:9)), ScriptCompilationError(message=No value passed for parameter 'receiver', location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (66:9)), ScriptCompilationError(message=No value passed for parameter 'block', location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (66:9)), ScriptCompilationError(message=Unresolved reference: tag_name, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (67:11)), ScriptCompilationError(message=Unresolved reference: v0, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (67:21)), ScriptCompilationError(message=Unsupported [literal prefixes and suffixes], location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (67:21)), ScriptCompilationError(message=Unresolved reference: github, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (67:30)), ScriptCompilationError(message=Unresolved reference: name, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (68:11)), ScriptCompilationError(message=Unresolved reference: TeleDrive, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (68:17)), ScriptCompilationError(message=Unresolved reference: Aprax, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (68:29)), ScriptCompilationError(message=Unsupported [literal prefixes and suffixes], location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (68:35)), ScriptCompilationError(message=Unresolved reference: github, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (68:44)), ScriptCompilationError(message=Unresolved reference: body, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (69:11)), ScriptCompilationError(message=Unresolved reference: Automated, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (70:13)), ScriptCompilationError(message=Function invocation 'debug(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (70:31)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public inline fun CompileOptions.debug(vararg debugArgs: Pair<String, Any?>): CompileOptions defined in org.gradle.kotlin.dsl, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (70:31)), ScriptCompilationError(message=Unresolved reference: Commit, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (72:13)), ScriptCompilationError(message=Unresolved reference: github, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (72:25)), ScriptCompilationError(message=Unresolved reference: Note, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (74:13)), ScriptCompilationError(message=Unresolved reference: TDLib, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (74:19)), ScriptCompilationError(message=Unresolved reference: based, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (74:25)), ScriptCompilationError(message=Unresolved reference: login, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (74:40)), ScriptCompilationError(message=Unresolved reference: phone, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (74:47)), ScriptCompilationError(message=Unresolved reference: OTP, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (74:55)), ScriptCompilationError(message=Unresolved reference: two, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (74:61)), ScriptCompilationError(message=Function invocation 'step(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (74:65)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public infix fun CharProgression.step(step: Int): CharProgression defined in kotlin.ranges
-public infix fun IntProgression.step(step: Int): IntProgression defined in kotlin.ranges
-public infix fun LongProgression.step(step: Long): LongProgression defined in kotlin.ranges
-public infix fun UIntProgression.step(step: Int): UIntProgression defined in kotlin.ranges
-public infix fun ULongProgression.step(step: Long): ULongProgression defined in kotlin.ranges, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (74:65)), ScriptCompilationError(message=Function invocation 'the(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (74:81)), ScriptCompilationError(message=Not enough information to infer type variable T, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (74:81)), ScriptCompilationError(message=Unresolved reference: private, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (75:13)), ScriptCompilationError(message=Unresolved reference: channel, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (75:29)), ScriptCompilationError(message=Unresolved reference: encrypted, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (75:41)), ScriptCompilationError(message=Unresolved reference: transfers, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (75:59)), ScriptCompilationError(message=Unresolved reference: implemented, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (75:73)), ScriptCompilationError(message=Function invocation 'from(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (76:21)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public inline fun <reified T : VersionControlSpec> VcsMapping.from(noinline configureAction: TypeVariable(T).() -> Unit): Unit defined in org.gradle.kotlin.dsl
-public inline fun <T : VersionControlSpec> VcsMapping.from(type: KClass<TypeVariable(T)>, configureAction: Action<in TypeVariable(T)>): Unit defined in org.gradle.kotlin.dsl, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (76:21)), ScriptCompilationError(message=Unresolved reference: app, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (76:30)), ScriptCompilationError(message=Unsupported [literal prefixes and suffixes], location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (76:30)), ScriptCompilationError(message=Incorrect character literal, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (76:33)), ScriptCompilationError(message=Function invocation 'files(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (77:11)), ScriptCompilationError(message=Unresolved reference: app, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (77:18)), ScriptCompilationError(message=Function invocation 'build(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (77:22)), ScriptCompilationError(message=None of the following functions can be called with the arguments supplied: 
-internal fun <E> build(builder: MutableList<TypeVariable(E)>): List<TypeVariable(E)> defined in kotlin.collections
-internal fun <K, V> build(builder: MutableMap<TypeVariable(K), TypeVariable(V)>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
-internal fun <E> build(builder: MutableSet<TypeVariable(E)>): Set<TypeVariable(E)> defined in kotlin.collections, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (77:22)), ScriptCompilationError(message=Unresolved reference: outputs, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (77:28)), ScriptCompilationError(message=Unresolved reference: apk, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (77:36)), ScriptCompilationError(message=Function invocation 'debug(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (77:40)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public inline fun CompileOptions.debug(vararg debugArgs: Pair<String, Any?>): CompileOptions defined in org.gradle.kotlin.dsl, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (77:40)), ScriptCompilationError(message=Unresolved reference: app, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (77:46)), ScriptCompilationError(message=Function invocation 'debug(...)' expected, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (77:50)), ScriptCompilationError(message=Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
-public inline fun CompileOptions.debug(vararg debugArgs: Pair<String, Any?>): CompileOptions defined in org.gradle.kotlin.dsl, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (77:50)), ScriptCompilationError(message=Unresolved reference: make_latest, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (78:11)), ScriptCompilationError(message=Unresolved reference: generate_release_notes, location=/home/runner/.gradle/.tmp/gradle-kotlin-dsl-15484235591169110513.tmp/settings.gradle.kts (79:11))])
-	at org.gradle.kotlin.dsl.support.KotlinCompilerKt.compileKotlinScriptModuleTo(KotlinCompiler.kt:190)
-	at org.gradle.kotlin.dsl.support.KotlinCompilerKt.compileKotlinScriptToDirectory(KotlinCompiler.kt:148)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler$compileScript$1.invoke(ResidualProgramCompiler.kt:712)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler$compileScript$1.invoke(ResidualProgramCompiler.kt:711)
-	at org.gradle.kotlin.dsl.provider.StandardKotlinScriptEvaluator$InterpreterHost$runCompileBuildOperation$1.call(KotlinScriptEvaluator.kt:186)
-	at org.gradle.kotlin.dsl.provider.StandardKotlinScriptEvaluator$InterpreterHost$runCompileBuildOperation$1.call(KotlinScriptEvaluator.kt:183)
+=== gradle binary: /home/runner/work/_temp/.gradle-actions/gradle-installations/installs/gradle-8.9/bin/gradle ===
+
+------------------------------------------------------------
+Gradle 8.9
+------------------------------------------------------------
+
+Build time:    2024-07-11 14:37:41 UTC
+Revision:      d536ef36a19186ccc596d8817123e5445f30fef8
+
+Kotlin:        1.9.23
+Groovy:        3.0.21
+Ant:           Apache Ant(TM) version 1.10.13 compiled on January 4 2023
+Launcher JVM:  17.0.21.1 (Eclipse Adoptium 17.0.21.1+2)
+Daemon JVM:    /usr/lib/jvm/temurin-17-jdk-amd64 (no JDK specified, using current Java home)
+OS:            Linux 7.0.0-1020-azure amd64
+
+=== starting assembleDebug ===
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:generateDebugBuildConfig
+> Task :app:generateDebugResValues
+> Task :app:checkDebugAarMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:mergeDebugResources
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :app:javaPreCompileDebug
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets
+> Task :app:compressDebugAssets
+> Task :app:desugarDebugFileDependencies
+> Task :app:processDebugResources
+> Task :app:checkDebugDuplicateClasses
+> Task :app:mergeDebugJniLibFolders
+> Task :app:mergeLibDexDebug
+> Task :app:mergeDebugNativeLibs
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+
+> Task :app:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libtdjni.so.
+
+> Task :app:kaptGenerateStubsDebugKotlin
+w: Kapt currently doesn't support language version 2.0+. Falling back to 1.9.
+
+> Task :app:mergeExtDexDebug
+> Task :app:kaptDebugKotlin
+
+> Task :app:compileDebugKotlin FAILED
+e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/data/telegram/TelegramSession.kt:1101:60 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'kotlin.String?'.
+e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/data/telegram/TelegramSession.kt:1103:24 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'kotlin.String?'.
+e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/ui/Screens2.kt:87:13 Unresolved reference 'Icon'.
+e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/ui/Screens2.kt:154:25 Unresolved reference 'Icon'.
+e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/ui/Screens2.kt:190:26 Type 'androidx.compose.runtime.MutableState<kotlin.Boolean>' has no method 'setValue(Nothing?, KMutableProperty0<*>, ERROR CLASS: Ambiguity: getValue, [kotlin/getValue, kotlin/getValue, kotlin/getValue, kotlin/collections/getValue, kotlin/collections/getValue, kotlin/collections/getValue])', so it cannot serve as a delegate for var (read-write property).
+e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/ui/Screens2.kt:190:26 Property delegate must have a 'getValue(Nothing?, KMutableProperty0<*>)' method. None of the following functions is applicable:
+fun <T> Lazy<T>.getValue(thisRef: Any?, property: KProperty<*>): T
+fun <V> KProperty0<V>.getValue(thisRef: Any?, property: KProperty<*>): V
+fun <T, V> KProperty1<T, V>.getValue(thisRef: T, property: KProperty<*>): V
+fun <K, V> Map<K, V>.getValue(key: K): V
+fun <V, V1 : V> Map<in String, V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+fun <V, V1 : V> MutableMap<in String, out V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/build-1795883146762.json
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileDebugKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+* Exception is:
+org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileDebugKotlin'.
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:130)
+	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:293)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:128)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:116)
+	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
@@ -59,38 +114,41 @@ public inline fun CompileOptions.debug(vararg debugArgs: Pair<String, Any?>): Co
 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
 	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
-	at org.gradle.kotlin.dsl.provider.StandardKotlinScriptEvaluator$InterpreterHost.runCompileBuildOperation(KotlinScriptEvaluator.kt:183)
-	at org.gradle.kotlin.dsl.execution.Interpreter$compile$1$1$1$1.invoke(Interpreter.kt:332)
-	at org.gradle.kotlin.dsl.execution.Interpreter$compile$1$1$1$1.invoke(Interpreter.kt:332)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.compileScript-C5AE47M(ResidualProgramCompiler.kt:711)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.compileStage1-EfyMToc(ResidualProgramCompiler.kt:694)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.compileStage1-EfyMToc$default(ResidualProgramCompiler.kt:687)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.emitEval(ResidualProgramCompiler.kt:222)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.emit(ResidualProgramCompiler.kt:189)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.emit(ResidualProgramCompiler.kt:181)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.access$emit(ResidualProgramCompiler.kt:83)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler$emitStaticProgram$1$1.invoke(ResidualProgramCompiler.kt:110)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler$emitStaticProgram$1$1.invoke(ResidualProgramCompiler.kt:109)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler$overrideExecute$1.invoke(ResidualProgramCompiler.kt:547)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler$overrideExecute$1.invoke(ResidualProgramCompiler.kt:546)
-	at org.gradle.kotlin.dsl.support.bytecode.AsmExtensionsKt.method(AsmExtensions.kt:131)
-	at org.gradle.kotlin.dsl.support.bytecode.AsmExtensionsKt.publicMethod(AsmExtensions.kt:114)
-	at org.gradle.kotlin.dsl.support.bytecode.AsmExtensionsKt.publicMethod$default(AsmExtensions.kt:106)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.overrideExecute(ResidualProgramCompiler.kt:546)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.access$overrideExecute(ResidualProgramCompiler.kt:83)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler$emitStaticProgram$1.invoke(ResidualProgramCompiler.kt:109)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler$emitStaticProgram$1.invoke(ResidualProgramCompiler.kt:107)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler$program$3.invoke(ResidualProgramCompiler.kt:672)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler$program$3.invoke(ResidualProgramCompiler.kt:670)
-	at org.gradle.kotlin.dsl.support.bytecode.AsmExtensionsKt.publicClass-7y5yvvE(AsmExtensions.kt:39)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.program-5oOsWEo(ResidualProgramCompiler.kt:670)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.access$program-5oOsWEo(ResidualProgramCompiler.kt:83)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.emitStaticProgram(ResidualProgramCompiler.kt:795)
-	at org.gradle.kotlin.dsl.execution.ResidualProgramCompiler.compile(ResidualProgramCompiler.kt:100)
-	at org.gradle.kotlin.dsl.execution.Interpreter$compile$1.invoke(Interpreter.kt:335)
-	at org.gradle.kotlin.dsl.execution.Interpreter$compile$1.invoke(Interpreter.kt:299)
-	at org.gradle.kotlin.dsl.provider.StandardKotlinScriptEvaluator$KotlinScriptCompilationAndInstrumentation.compile(KotlinScriptEvaluator.kt:408)
-	at org.gradle.internal.scripts.BuildScriptCompilationAndInstrumentation.execute(BuildScriptCompilationAndInstrumentation.java:95)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+	at org.gradle.execution.plan.LocalTaskNodeExecutor.execute(LocalTaskNodeExecutor.java:42)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:331)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:318)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:85)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:303)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:48)
+Caused by: org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionException: A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+	at org.gradle.workers.internal.DefaultWorkerExecutor$WorkItemExecution.waitForCompletion(DefaultWorkerExecutor.java:287)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.lambda$waitForItemsAndGatherFailures$2(DefaultAsyncWorkTracker.java:130)
+	at org.gradle.internal.Factories$1.create(Factories.java:31)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withoutLocks(DefaultWorkerLeaseService.java:339)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withoutLocks(DefaultWorkerLeaseService.java:322)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withoutLock(DefaultWorkerLeaseService.java:327)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForItemsAndGatherFailures(DefaultAsyncWorkTracker.java:126)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForItemsAndGatherFailures(DefaultAsyncWorkTracker.java:92)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForAll(DefaultAsyncWorkTracker.java:78)
+	at org.gradle.internal.work.DefaultAsyncWorkTracker.waitForCompletion(DefaultAsyncWorkTracker.java:66)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$3.run(TaskExecution.java:252)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:29)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:26)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:47)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeAction(TaskExecution.java:229)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeActions(TaskExecution.java:212)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeWithPreviousOutputFiles(TaskExecution.java:195)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.execute(TaskExecution.java:162)
 	at org.gradle.internal.execution.steps.ExecuteStep.executeInternal(ExecuteStep.java:105)
 	at org.gradle.internal.execution.steps.ExecuteStep.access$000(ExecuteStep.java:44)
 	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:59)
@@ -109,37 +167,51 @@ public inline fun CompileOptions.debug(vararg debugArgs: Pair<String, Any?>): Co
 	at org.gradle.internal.execution.steps.TimeoutStep.execute(TimeoutStep.java:55)
 	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:50)
 	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:28)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.execute(RemovePreviousOutputsStep.java:67)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.execute(RemovePreviousOutputsStep.java:37)
 	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:61)
 	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:26)
-	at org.gradle.internal.execution.steps.NoInputChangesStep.execute(NoInputChangesStep.java:30)
-	at org.gradle.internal.execution.steps.NoInputChangesStep.execute(NoInputChangesStep.java:21)
 	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:69)
 	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:46)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.execute(ResolveInputChangesStep.java:40)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.execute(ResolveInputChangesStep.java:29)
 	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithoutCache(BuildCacheStep.java:189)
 	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$execute$1(BuildCacheStep.java:75)
 	at org.gradle.internal.Either$Right.fold(Either.java:175)
 	at org.gradle.internal.execution.caching.CachingState.fold(CachingState.java:62)
 	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:73)
 	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:48)
-	at org.gradle.internal.execution.steps.NeverUpToDateStep.execute(NeverUpToDateStep.java:34)
-	at org.gradle.internal.execution.steps.NeverUpToDateStep.execute(NeverUpToDateStep.java:22)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:46)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:35)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.executeBecause(SkipUpToDateStep.java:75)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.lambda$execute$2(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:35)
 	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:37)
 	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:27)
-	at org.gradle.internal.execution.steps.ResolveNonIncrementalCachingStateStep.executeDelegate(ResolveNonIncrementalCachingStateStep.java:50)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:49)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:27)
 	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:71)
 	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:39)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.execute(ResolveChangesStep.java:65)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.execute(ResolveChangesStep.java:36)
 	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:105)
 	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:54)
 	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:64)
 	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:43)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.executeWithNonEmptySources(AbstractSkipEmptyWorkStep.java:125)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:61)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:36)
 	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
-	at org.gradle.internal.execution.steps.AssignImmutableWorkspaceStep.lambda$executeInTemporaryWorkspace$3(AssignImmutableWorkspaceStep.java:209)
-	at org.gradle.internal.execution.workspace.impl.CacheBasedImmutableWorkspaceProvider$1.withTemporaryWorkspace(CacheBasedImmutableWorkspaceProvider.java:119)
-	at org.gradle.internal.execution.steps.AssignImmutableWorkspaceStep.executeInTemporaryWorkspace(AssignImmutableWorkspaceStep.java:199)
-	at org.gradle.internal.execution.steps.AssignImmutableWorkspaceStep.lambda$execute$0(AssignImmutableWorkspaceStep.java:121)
-	at org.gradle.internal.execution.steps.AssignImmutableWorkspaceStep.execute(AssignImmutableWorkspaceStep.java:121)
-	at org.gradle.internal.execution.steps.AssignImmutableWorkspaceStep.execute(AssignImmutableWorkspaceStep.java:90)
-	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:38)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:36)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:23)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:75)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:41)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$execute$0(AssignMutableWorkspaceStep.java:35)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:289)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:31)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:22)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
 	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
 	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
 	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
@@ -149,31 +221,16 @@ public inline fun CompileOptions.debug(vararg debugArgs: Pair<String, Any?>): Co
 	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:48)
 	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:35)
 	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:61)
-	at org.gradle.kotlin.dsl.provider.StandardKotlinScriptEvaluator$InterpreterHost.cachedDirFor(KotlinScriptEvaluator.kt:278)
-	at org.gradle.kotlin.dsl.execution.Interpreter.compile(Interpreter.kt:299)
-	at org.gradle.kotlin.dsl.execution.Interpreter.emitSpecializedProgramFor(Interpreter.kt:266)
-	at org.gradle.kotlin.dsl.execution.Interpreter.eval(Interpreter.kt:198)
-	at org.gradle.kotlin.dsl.provider.StandardKotlinScriptEvaluator.evaluate(KotlinScriptEvaluator.kt:124)
-	at org.gradle.kotlin.dsl.provider.KotlinScriptPluginFactory$create$1.invoke(KotlinScriptPluginFactory.kt:51)
-	at org.gradle.kotlin.dsl.provider.KotlinScriptPluginFactory$create$1.invoke(KotlinScriptPluginFactory.kt:48)
-	at org.gradle.kotlin.dsl.provider.KotlinScriptPlugin.apply(KotlinScriptPlugin.kt:35)
-	at org.gradle.configuration.BuildOperationScriptPlugin$1.run(BuildOperationScriptPlugin.java:68)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:29)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:26)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:47)
-	at org.gradle.configuration.BuildOperationScriptPlugin.lambda$apply$0(BuildOperationScriptPlugin.java:65)
-	at org.gradle.internal.code.DefaultUserCodeApplicationContext.apply(DefaultUserCodeApplicationContext.java:44)
-	at org.gradle.configuration.BuildOperationScriptPlugin.apply(BuildOperationScriptPlugin.java:65)
-	at org.gradle.initialization.ScriptEvaluatingSettingsProcessor.applySettingsScript(ScriptEvaluatingSettingsProcessor.java:75)
-	at org.gradle.initialization.ScriptEvaluatingSettingsProcessor.process(ScriptEvaluatingSettingsProcessor.java:68)
-	at org.gradle.initialization.SettingsEvaluatedCallbackFiringSettingsProcessor.process(SettingsEvaluatedCallbackFiringSettingsProcessor.java:34)
-	at org.gradle.initialization.RootBuildCacheControllerSettingsProcessor.process(RootBuildCacheControllerSettingsProcessor.java:47)
-	at org.gradle.initialization.BuildOperationSettingsProcessor$2.call(BuildOperationSettingsProcessor.java:49)
-	at org.gradle.initialization.BuildOperationSettingsProcessor$2.call(BuildOperationSettingsProcessor.java:46)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:127)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:116)
+	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
@@ -181,128 +238,51 @@ public inline fun CompileOptions.debug(vararg debugArgs: Pair<String, Any?>): Co
 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
 	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
-	at org.gradle.initialization.BuildOperationSettingsProcessor.process(BuildOperationSettingsProcessor.java:46)
-	at org.gradle.initialization.DefaultSettingsLoader.findSettingsAndLoadIfAppropriate(DefaultSettingsLoader.java:143)
-	at org.gradle.initialization.DefaultSettingsLoader.findAndLoadSettings(DefaultSettingsLoader.java:63)
-	at org.gradle.initialization.SettingsAttachingSettingsLoader.findAndLoadSettings(SettingsAttachingSettingsLoader.java:33)
-	at org.gradle.internal.composite.CommandLineIncludedBuildSettingsLoader.findAndLoadSettings(CommandLineIncludedBuildSettingsLoader.java:35)
-	at org.gradle.internal.composite.ChildBuildRegisteringSettingsLoader.findAndLoadSettings(ChildBuildRegisteringSettingsLoader.java:44)
-	at org.gradle.internal.composite.CompositeBuildSettingsLoader.findAndLoadSettings(CompositeBuildSettingsLoader.java:35)
-	at org.gradle.initialization.InitScriptHandlingSettingsLoader.findAndLoadSettings(InitScriptHandlingSettingsLoader.java:33)
-	at org.gradle.api.internal.initialization.CacheConfigurationsHandlingSettingsLoader.findAndLoadSettings(CacheConfigurationsHandlingSettingsLoader.java:36)
-	at org.gradle.initialization.GradlePropertiesHandlingSettingsLoader.findAndLoadSettings(GradlePropertiesHandlingSettingsLoader.java:38)
-	at org.gradle.initialization.DefaultSettingsPreparer.prepareSettings(DefaultSettingsPreparer.java:31)
-	at org.gradle.initialization.BuildOperationFiringSettingsPreparer$LoadBuild.doLoadBuild(BuildOperationFiringSettingsPreparer.java:71)
-	at org.gradle.initialization.BuildOperationFiringSettingsPreparer$LoadBuild.run(BuildOperationFiringSettingsPreparer.java:66)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:29)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:26)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:47)
-	at org.gradle.initialization.BuildOperationFiringSettingsPreparer.prepareSettings(BuildOperationFiringSettingsPreparer.java:54)
-	at org.gradle.initialization.VintageBuildModelController.lambda$prepareSettings$1(VintageBuildModelController.java:80)
-	at org.gradle.internal.model.StateTransitionController.lambda$doTransition$14(StateTransitionController.java:255)
-	at org.gradle.internal.model.StateTransitionController.doTransition(StateTransitionController.java:266)
-	at org.gradle.internal.model.StateTransitionController.doTransition(StateTransitionController.java:254)
-	at org.gradle.internal.model.StateTransitionController.lambda$transitionIfNotPreviously$11(StateTransitionController.java:213)
-	at org.gradle.internal.work.DefaultSynchronizer.withLock(DefaultSynchronizer.java:34)
-	at org.gradle.internal.model.StateTransitionController.transitionIfNotPreviously(StateTransitionController.java:209)
-	at org.gradle.initialization.VintageBuildModelController.prepareSettings(VintageBuildModelController.java:80)
-	at org.gradle.initialization.VintageBuildModelController.prepareToScheduleTasks(VintageBuildModelController.java:70)
-	at org.gradle.internal.build.DefaultBuildLifecycleController.lambda$prepareToScheduleTasks$6(DefaultBuildLifecycleController.java:175)
-	at org.gradle.internal.model.StateTransitionController.lambda$doTransition$14(StateTransitionController.java:255)
-	at org.gradle.internal.model.StateTransitionController.doTransition(StateTransitionController.java:266)
-	at org.gradle.internal.model.StateTransitionController.doTransition(StateTransitionController.java:254)
-	at org.gradle.internal.model.StateTransitionController.lambda$maybeTransition$9(StateTransitionController.java:190)
-	at org.gradle.internal.work.DefaultSynchronizer.withLock(DefaultSynchronizer.java:34)
-	at org.gradle.internal.model.StateTransitionController.maybeTransition(StateTransitionController.java:186)
-	at org.gradle.internal.build.DefaultBuildLifecycleController.prepareToScheduleTasks(DefaultBuildLifecycleController.java:173)
-	at org.gradle.internal.buildtree.DefaultBuildTreeWorkPreparer.scheduleRequestedTasks(DefaultBuildTreeWorkPreparer.java:36)
-	at org.gradle.internal.cc.impl.VintageBuildTreeWorkController$scheduleAndRunRequestedTasks$1.apply(VintageBuildTreeWorkController.kt:36)
-	at org.gradle.internal.cc.impl.VintageBuildTreeWorkController$scheduleAndRunRequestedTasks$1.apply(VintageBuildTreeWorkController.kt:35)
-	at org.gradle.composite.internal.DefaultIncludedBuildTaskGraph.withNewWorkGraph(DefaultIncludedBuildTaskGraph.java:112)
-	at org.gradle.internal.cc.impl.VintageBuildTreeWorkController.scheduleAndRunRequestedTasks(VintageBuildTreeWorkController.kt:35)
-	at org.gradle.internal.buildtree.DefaultBuildTreeLifecycleController.lambda$scheduleAndRunTasks$1(DefaultBuildTreeLifecycleController.java:77)
-	at org.gradle.internal.buildtree.DefaultBuildTreeLifecycleController.lambda$runBuild$4(DefaultBuildTreeLifecycleController.java:120)
-	at org.gradle.internal.model.StateTransitionController.lambda$transition$6(StateTransitionController.java:169)
-	at org.gradle.internal.model.StateTransitionController.doTransition(StateTransitionController.java:266)
-	at org.gradle.internal.model.StateTransitionController.lambda$transition$7(StateTransitionController.java:169)
-	at org.gradle.internal.work.DefaultSynchronizer.withLock(DefaultSynchronizer.java:44)
-	at org.gradle.internal.model.StateTransitionController.transition(StateTransitionController.java:169)
-	at org.gradle.internal.buildtree.DefaultBuildTreeLifecycleController.runBuild(DefaultBuildTreeLifecycleController.java:117)
-	at org.gradle.internal.buildtree.DefaultBuildTreeLifecycleController.scheduleAndRunTasks(DefaultBuildTreeLifecycleController.java:77)
-	at org.gradle.internal.buildtree.DefaultBuildTreeLifecycleController.scheduleAndRunTasks(DefaultBuildTreeLifecycleController.java:72)
-	at org.gradle.tooling.internal.provider.ExecuteBuildActionRunner.run(ExecuteBuildActionRunner.java:31)
-	at org.gradle.launcher.exec.ChainingBuildActionRunner.run(ChainingBuildActionRunner.java:35)
-	at org.gradle.internal.buildtree.ProblemReportingBuildActionRunner.run(ProblemReportingBuildActionRunner.java:49)
-	at org.gradle.launcher.exec.BuildOutcomeReportingBuildActionRunner.run(BuildOutcomeReportingBuildActionRunner.java:65)
-	at org.gradle.tooling.internal.provider.FileSystemWatchingBuildActionRunner.run(FileSystemWatchingBuildActionRunner.java:140)
-	at org.gradle.launcher.exec.BuildCompletionNotifyingBuildActionRunner.run(BuildCompletionNotifyingBuildActionRunner.java:41)
-	at org.gradle.launcher.exec.RootBuildLifecycleBuildActionExecutor.lambda$execute$0(RootBuildLifecycleBuildActionExecutor.java:40)
-	at org.gradle.composite.internal.DefaultRootBuildState.run(DefaultRootBuildState.java:130)
-	at org.gradle.launcher.exec.RootBuildLifecycleBuildActionExecutor.execute(RootBuildLifecycleBuildActionExecutor.java:40)
-	at org.gradle.internal.buildtree.InitDeprecationLoggingActionExecutor.execute(InitDeprecationLoggingActionExecutor.java:62)
-	at org.gradle.internal.buildtree.InitProblems.execute(InitProblems.java:36)
-	at org.gradle.internal.buildtree.DefaultBuildTreeContext.execute(DefaultBuildTreeContext.java:40)
-	at org.gradle.launcher.exec.BuildTreeLifecycleBuildActionExecutor.lambda$execute$0(BuildTreeLifecycleBuildActionExecutor.java:71)
-	at org.gradle.internal.buildtree.BuildTreeState.run(BuildTreeState.java:60)
-	at org.gradle.launcher.exec.BuildTreeLifecycleBuildActionExecutor.execute(BuildTreeLifecycleBuildActionExecutor.java:71)
-	at org.gradle.launcher.exec.RunAsBuildOperationBuildActionExecutor$3.call(RunAsBuildOperationBuildActionExecutor.java:61)
-	at org.gradle.launcher.exec.RunAsBuildOperationBuildActionExecutor$3.call(RunAsBuildOperationBuildActionExecutor.java:57)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
-	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
-	at org.gradle.launcher.exec.RunAsBuildOperationBuildActionExecutor.execute(RunAsBuildOperationBuildActionExecutor.java:57)
-	at org.gradle.launcher.exec.RunAsWorkerThreadBuildActionExecutor.lambda$execute$0(RunAsWorkerThreadBuildActionExecutor.java:36)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:267)
-	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:131)
-	at org.gradle.launcher.exec.RunAsWorkerThreadBuildActionExecutor.execute(RunAsWorkerThreadBuildActionExecutor.java:36)
-	at org.gradle.tooling.internal.provider.continuous.ContinuousBuildActionExecutor.execute(ContinuousBuildActionExecutor.java:110)
-	at org.gradle.tooling.internal.provider.SubscribableBuildActionExecutor.execute(SubscribableBuildActionExecutor.java:64)
-	at org.gradle.internal.session.DefaultBuildSessionContext.execute(DefaultBuildSessionContext.java:46)
-	at org.gradle.internal.buildprocess.execution.BuildSessionLifecycleBuildActionExecutor$ActionImpl.apply(BuildSessionLifecycleBuildActionExecutor.java:92)
-	at org.gradle.internal.buildprocess.execution.BuildSessionLifecycleBuildActionExecutor$ActionImpl.apply(BuildSessionLifecycleBuildActionExecutor.java:80)
-	at org.gradle.internal.session.BuildSessionState.run(BuildSessionState.java:71)
-	at org.gradle.internal.buildprocess.execution.BuildSessionLifecycleBuildActionExecutor.execute(BuildSessionLifecycleBuildActionExecutor.java:62)
-	at org.gradle.internal.buildprocess.execution.BuildSessionLifecycleBuildActionExecutor.execute(BuildSessionLifecycleBuildActionExecutor.java:41)
-	at org.gradle.internal.buildprocess.execution.StartParamsValidatingActionExecutor.execute(StartParamsValidatingActionExecutor.java:64)
-	at org.gradle.internal.buildprocess.execution.StartParamsValidatingActionExecutor.execute(StartParamsValidatingActionExecutor.java:32)
-	at org.gradle.internal.buildprocess.execution.SessionFailureReportingActionExecutor.execute(SessionFailureReportingActionExecutor.java:51)
-	at org.gradle.internal.buildprocess.execution.SessionFailureReportingActionExecutor.execute(SessionFailureReportingActionExecutor.java:39)
-	at org.gradle.internal.buildprocess.execution.SetupLoggingActionExecutor.execute(SetupLoggingActionExecutor.java:47)
-	at org.gradle.internal.buildprocess.execution.SetupLoggingActionExecutor.execute(SetupLoggingActionExecutor.java:31)
-	at org.gradle.launcher.daemon.server.exec.ExecuteBuild.doBuild(ExecuteBuild.java:70)
-	at org.gradle.launcher.daemon.server.exec.BuildCommandOnly.execute(BuildCommandOnly.java:37)
-	at org.gradle.launcher.daemon.server.api.DaemonCommandExecution.proceed(DaemonCommandExecution.java:104)
-	at org.gradle.launcher.daemon.server.exec.WatchForDisconnection.execute(WatchForDisconnection.java:39)
-	at org.gradle.launcher.daemon.server.api.DaemonCommandExecution.proceed(DaemonCommandExecution.java:104)
-	at org.gradle.launcher.daemon.server.exec.ResetDeprecationLogger.execute(ResetDeprecationLogger.java:29)
-	at org.gradle.launcher.daemon.server.api.DaemonCommandExecution.proceed(DaemonCommandExecution.java:104)
-	at org.gradle.launcher.daemon.server.exec.RequestStopIfSingleUsedDaemon.execute(RequestStopIfSingleUsedDaemon.java:35)
-	at org.gradle.launcher.daemon.server.api.DaemonCommandExecution.proceed(DaemonCommandExecution.java:104)
-	at org.gradle.launcher.daemon.server.exec.ForwardClientInput.lambda$execute$0(ForwardClientInput.java:40)
-	at org.gradle.internal.daemon.clientinput.ClientInputForwarder.forwardInput(ClientInputForwarder.java:80)
-	at org.gradle.launcher.daemon.server.exec.ForwardClientInput.execute(ForwardClientInput.java:37)
-	at org.gradle.launcher.daemon.server.api.DaemonCommandExecution.proceed(DaemonCommandExecution.java:104)
-	at org.gradle.launcher.daemon.server.exec.LogAndCheckHealth.execute(LogAndCheckHealth.java:53)
-	at org.gradle.launcher.daemon.server.api.DaemonCommandExecution.proceed(DaemonCommandExecution.java:104)
-	at org.gradle.launcher.daemon.server.exec.LogToClient.doBuild(LogToClient.java:63)
-	at org.gradle.launcher.daemon.server.exec.BuildCommandOnly.execute(BuildCommandOnly.java:37)
-	at org.gradle.launcher.daemon.server.api.DaemonCommandExecution.proceed(DaemonCommandExecution.java:104)
-	at org.gradle.launcher.daemon.server.exec.EstablishBuildEnvironment.doBuild(EstablishBuildEnvironment.java:84)
-	at org.gradle.launcher.daemon.server.exec.BuildCommandOnly.execute(BuildCommandOnly.java:37)
-	at org.gradle.launcher.daemon.server.api.DaemonCommandExecution.proceed(DaemonCommandExecution.java:104)
-	at org.gradle.launcher.daemon.server.exec.StartBuildOrRespondWithBusy$1.run(StartBuildOrRespondWithBusy.java:52)
-	at org.gradle.launcher.daemon.server.DaemonStateCoordinator.lambda$runCommand$0(DaemonStateCoordinator.java:320)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+	at org.gradle.execution.plan.LocalTaskNodeExecutor.execute(LocalTaskNodeExecutor.java:42)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:331)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:318)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:85)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:303)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
 	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
 	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:48)
+Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilation error. See log for more details
+	at org.jetbrains.kotlin.gradle.tasks.TasksUtilsKt.throwExceptionIfCompilationFailed(tasksUtils.kt:21)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork.run(GradleKotlinCompilerWork.kt:119)
+	at org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction.execute(GradleCompilerRunnerWithWorkers.kt:76)
+	at org.gradle.workers.internal.DefaultWorkerServer.execute(DefaultWorkerServer.java:63)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:66)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:62)
+	at org.gradle.internal.classloader.ClassLoaderUtils.executeInClassloader(ClassLoaderUtils.java:100)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.lambda$execute$0(NoIsolationWorkerFactory.java:62)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:44)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:41)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+	at org.gradle.workers.internal.AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:59)
+	at org.gradle.workers.internal.DefaultWorkerExecutor.lambda$submitWork$0(DefaultWorkerExecutor.java:174)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:195)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.access$700(DefaultConditionalExecutionQueue.java:128)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:170)
+	at org.gradle.internal.Factories$1.create(Factories.java:31)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:267)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:131)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:136)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:165)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:134)
+	... 2 more
 
 
-BUILD FAILED in 9s
+BUILD FAILED in 44s
+31 actionable tasks: 31 executed
 ```
