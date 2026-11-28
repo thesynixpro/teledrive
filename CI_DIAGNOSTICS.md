@@ -1,8 +1,8 @@
 # CI diagnostics
 
-Run 46165009485 attempt 1
+Run 46165590358 attempt 1
 
-log lines: 280
+log lines: 271
 
 ```
 === gradle binary: /home/runner/work/_temp/.gradle-actions/gradle-installations/installs/gradle-8.9/bin/gradle ===
@@ -48,38 +48,29 @@ Daemon will be stopped at the end of the build
 > Task :app:mergeDebugAssets
 > Task :app:compressDebugAssets
 > Task :app:desugarDebugFileDependencies
-> Task :app:processDebugResources
-> Task :app:checkDebugDuplicateClasses
 > Task :app:mergeDebugJniLibFolders
-> Task :app:mergeLibDexDebug
+> Task :app:checkDebugDuplicateClasses
+> Task :app:processDebugResources
 > Task :app:mergeDebugNativeLibs
 > Task :app:validateSigningDebug
+> Task :app:mergeLibDexDebug
 > Task :app:writeDebugAppMetadata
 > Task :app:writeDebugSigningConfigVersions
 
 > Task :app:stripDebugDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libtdjni.so.
 
+> Task :app:mergeExtDexDebug
+
 > Task :app:kaptGenerateStubsDebugKotlin
 w: Kapt currently doesn't support language version 2.0+. Falling back to 1.9.
 
-> Task :app:mergeExtDexDebug
 > Task :app:kaptDebugKotlin
 
 > Task :app:compileDebugKotlin FAILED
-e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/data/telegram/TelegramSession.kt:1101:60 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'kotlin.String?'.
-e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/data/telegram/TelegramSession.kt:1103:24 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'kotlin.String?'.
-e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/ui/Screens2.kt:87:13 Unresolved reference 'Icon'.
-e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/ui/Screens2.kt:154:25 Unresolved reference 'Icon'.
-e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/ui/Screens2.kt:190:26 Type 'androidx.compose.runtime.MutableState<kotlin.Boolean>' has no method 'setValue(Nothing?, KMutableProperty0<*>, ERROR CLASS: Ambiguity: getValue, [kotlin/getValue, kotlin/getValue, kotlin/getValue, kotlin/collections/getValue, kotlin/collections/getValue, kotlin/collections/getValue])', so it cannot serve as a delegate for var (read-write property).
-e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/ui/Screens2.kt:190:26 Property delegate must have a 'getValue(Nothing?, KMutableProperty0<*>)' method. None of the following functions is applicable:
-fun <T> Lazy<T>.getValue(thisRef: Any?, property: KProperty<*>): T
-fun <V> KProperty0<V>.getValue(thisRef: Any?, property: KProperty<*>): V
-fun <T, V> KProperty1<T, V>.getValue(thisRef: T, property: KProperty<*>): V
-fun <K, V> Map<K, V>.getValue(key: K): V
-fun <V, V1 : V> Map<in String, V>.getValue(thisRef: Any?, property: KProperty<*>): V1
-fun <V, V1 : V> MutableMap<in String, out V>.getValue(thisRef: Any?, property: KProperty<*>): V1
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/build-1795883146762.json
+e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/data/telegram/TelegramSession.kt:1106:66 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'kotlin.String?'.
+e: file:///home/runner/work/teledrive/teledrive/app/src/main/java/com/aprax/teledrive/data/telegram/TelegramSession.kt:1108:30 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'kotlin.String?'.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/build-1795883580994.json
 
 FAILURE: Build failed with an exception.
 
@@ -283,6 +274,6 @@ Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilat
 	... 2 more
 
 
-BUILD FAILED in 44s
+BUILD FAILED in 47s
 31 actionable tasks: 31 executed
 ```
