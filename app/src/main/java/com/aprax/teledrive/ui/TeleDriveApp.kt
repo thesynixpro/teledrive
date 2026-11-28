@@ -219,7 +219,7 @@ private fun SettingsScreen() {
 private fun StatCard(title: String, value: String, icon: ImageVector, modifier: Modifier) {
     Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp)) {
-            Icon(icon, tint = MaterialTheme.colorScheme.primary)
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(12.dp))
             Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -234,7 +234,7 @@ private fun QuickAction(title: String, icon: ImageVector, onClick: () -> Unit, m
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(Modifier.padding(16.dp)) {
-            Icon(icon, tint = MaterialTheme.colorScheme.primary)
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(10.dp))
             Text(title, fontWeight = FontWeight.SemiBold)
         }
@@ -266,7 +266,7 @@ private fun SettingsRow(icon: ImageVector, title: String, subtitle: String) {
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, tint = MaterialTheme.colorScheme.primary)
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(14.dp))
         Column {
             Text(title, fontWeight = FontWeight.SemiBold)
