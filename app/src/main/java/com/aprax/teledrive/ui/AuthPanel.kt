@@ -1,79 +1,265 @@
-name: Build TeleDrive APK and publish Latest Release
+package com.aprax.teledrive.ui
 
-on:
-  push:
-    branches: [ "main" ]
-  workflow_dispatch:
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Password
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.aprax.teledrive.data.telegram.AuthState
+import com.aprax.teledrive.ui.theme.extended
 
-permissions:
-  contents: write
+/**
+ * The whole Telegram sign-in flow, rendered from the real [AuthState] stream.
+ *
+ * No step is guessed: TDLib tells us whether it wants a phone number, a code, a
+ * password or registration, and the matching form is shown.
+ */
+@Composable
+fun AuthPanel(
+    state: AuthState,
+    busy: Boolean,
+    onSubmitPhone: (String) -> Unit,
+    onSubmitCode: (String) -> Unit,
+    onSubmitPassword: (String) -> Unit,
+    onSubmitRegistration: (String, String) -> Unit,
+    onRetry: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
+        when (state) {
+            is AuthState.Initializing -> BusyStep("Starting Telegram…", "Preparing the encrypted local session")
+            is AuthState.NotConfigured -> ErrorStep(
+                title = "Telegram credentials missing",
+                message = state.reason
+            )
+            is AuthState.WaitPhoneNumber -> PhoneStep(busy, onSubmitPhone)
+            is AuthState.WaitCode -> CodeStep(state, busy, onSubmitCode)
+            is AuthState.WaitPassword -> PasswordStep(state, busy, onSubmitPassword)
+            is AuthState.WaitRegistration -> RegistrationStep(busy, onSubmitRegistration)
+            is AuthState.Ready -> PositiveStep("Connected to Telegram")
+            is AuthState.LoggingOut -> BusyStep("Signing out…", "Clearing the local session")
+            is AuthState.Closed -> ErrorStep(
+                title = "Telegram session closed",
+                message = "The session was closed. Restart the app to sign in again."
+            )
+            is AuthState.Error -> ErrorStep(title = "Telegram error", message = state.message, onRetry = onRetry)
+        }
+    }
+}
 
-concurrency:
-  group: teledrive-release
-  cancel-in-progress: false
+@Composable
+private fun BusyStep(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(title, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+@Composable
+private fun ErrorStep(title: String, message: String, onRetry: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (onRetry != null) {
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = onRetry) { Text("Try again") }
+        }
+    }
+}
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+@Composable
+private fun PositiveStep(title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.Check, null, tint = MaterialTheme.extended.success, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.extended.success)
+    }
+}
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+@Composable
+private fun PhoneStep(busy: Boolean, onSubmit: (String) -> Unit) {
+    var phone by rememberSaveable { mutableStateOf("") }
+    val valid = phone.count { it.isDigit() } >= 7
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+    Text("Sign in to Telegram", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Use your phone number in international format. Telegram will send a login code.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(16.dp))
+    OutlinedTextField(
+        value = phone,
+        onValueChange = { phone = it },
+        label = { Text("Phone number") },
+        placeholder = { Text("+8801XXXXXXXXX") },
+        leadingIcon = { Icon(Icons.Default.Phone, null) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(Modifier.height(14.dp))
+    Button(
+        onClick = { onSubmit(phone) },
+        enabled = valid && !busy,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text("Send code")
+    }
+}
 
-      - name: Accept Android licenses and install SDK packages
-        run: |
-          set +e
-          SDKMGR="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMGR" ]; then
-            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
-          fi
-          echo "sdkmanager: ${SDKMGR:-not found}"
-          yes | "$SDKMGR" --licenses || true
-          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          exit 0
+@Composable
+private fun CodeStep(state: AuthState.WaitCode, busy: Boolean, onSubmit: (String) -> Unit) {
+    var code by rememberSaveable(state.phone) { mutableStateOf("") }
 
-      - name: Build debug APK
-        env:
-          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-        run: |
-          gradle --version
-          gradle wrapper --gradle-version 8.9
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+    Text("Enter your login code", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        state.hint + if (state.phone.isNotBlank()) "\nSent to ${state.phone}" else "",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(16.dp))
+    OutlinedTextField(
+        value = code,
+        onValueChange = { code = it.filter { ch -> ch.isDigit() }.take(8) },
+        label = { Text("Code") },
+        leadingIcon = { Icon(Icons.Default.Sms, null) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(Modifier.height(14.dp))
+    Button(
+        onClick = { onSubmit(code) },
+        enabled = code.length >= 4 && !busy,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text("Verify")
+    }
+}
 
-      - name: Verify APK
-        run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+@Composable
+private fun PasswordStep(state: AuthState.WaitPassword, busy: Boolean, onSubmit: (String) -> Unit) {
+    var password by rememberSaveable { mutableStateOf("") }
 
-      - name: Publish APK to GitHub Latest Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
-          body: |
-            Automated Android debug build.
+    Text("Two-step verification", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        if (state.hint.isBlank()) "Your account is protected by a cloud password."
+        else "Hint: ${state.hint}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(16.dp))
+    OutlinedTextField(
+        value = password,
+        onValueChange = { password = it },
+        label = { Text("Password") },
+        leadingIcon = { Icon(Icons.Default.Password, null) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(Modifier.height(14.dp))
+    Button(
+        onClick = { onSubmit(password) },
+        enabled = password.isNotEmpty() && !busy,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text("Unlock")
+    }
+}
 
-            Commit: ${{ github.sha }}
+@Composable
+private fun RegistrationStep(busy: Boolean, onSubmit: (String, String) -> Unit) {
+    var first by rememberSaveable { mutableStateOf("") }
+    var last by rememberSaveable { mutableStateOf("") }
 
-            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
-            private storage channel and encrypted chunked transfers are implemented.
-            Sign in from the app's Home screen to use them.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          make_latest: true
-          generate_release_notes: true
+    Text("Create your Telegram profile", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "This phone number is not registered yet. Enter your name to finish signing up.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(16.dp))
+    OutlinedTextField(
+        value = first,
+        onValueChange = { first = it },
+        label = { Text("First name") },
+        leadingIcon = { Icon(Icons.Default.Person, null) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(Modifier.height(10.dp))
+    OutlinedTextField(
+        value = last,
+        onValueChange = { last = it },
+        label = { Text("Last name (optional)") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(Modifier.height(14.dp))
+    Button(
+        onClick = { onSubmit(first, last) },
+        enabled = first.isNotBlank() && !busy,
+        modifier = Modifier.fillMaxWidth()
+    ) { Text("Finish sign-up") }
+}
