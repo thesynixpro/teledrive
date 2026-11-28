@@ -14,6 +14,7 @@ import com.aprax.teledrive.data.telegram.StorageState
 import com.aprax.teledrive.data.telegram.TelegramSession
 import com.aprax.teledrive.data.telegram.TransferProgress
 import com.aprax.teledrive.security.CryptoManager
+import com.aprax.teledrive.security.TelegramCredentials
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -69,9 +70,31 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
     val progress: StateFlow<TransferProgress?> = repository.progress
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** True when a usable API id/hash pair exists (device or build). */
+    val credentialsAvailable: StateFlow<Boolean> = repository.credentialsAvailable
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Where the pair in use came from, so Settings can label it honestly. */
+    val credentialSource: StateFlow<TelegramCredentials.Resolved.Source> =
+        repository.credentialSource
+            .stateIn(
+                viewModelScope,
+                SharingStarted.Eagerly,
+                TelegramCredentials.Resolved.Source.BUILD
+            )
+
     /** Transient user-facing message (validation errors, TDLib failures). */
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    /**
+     * Validation error for the API credentials form.
+     *
+     * Kept separate from [message] because the snackbar clears [message] as soon as
+     * it is shown, whereas the form needs the reason it stayed open.
+     */
+    private val _credentialsError = MutableStateFlow<String?>(null)
+    val credentialsError: StateFlow<String?> = _credentialsError.asStateFlow()
 
     /** True while a request is in flight, so buttons can show a spinner. */
     private val _busy = MutableStateFlow(false)
@@ -108,6 +131,68 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
     fun restart() = action("Could not restart the Telegram session") {
         repository.restart()
     }
+
+    /**
+     * Saves the user's own API id/hash pair (encrypted on this device) and restarts
+     * TDLib so it is used immediately.
+     */
+    fun saveCredentials(apiId: String, apiHash: String) {
+        _credentialsError.value = null
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                repository.saveCredentials(apiId, apiHash)
+                // Re-read the masked display values from the live session.
+                _credentialsError.value = null
+                refreshCredentialDisplay()
+            } catch (t: Throwable) {
+                // Validation problems belong on the form, not only in a snackbar.
+                _credentialsError.value = t.message ?: "Could not save the credentials"
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    /** Removes the device pair and falls back to the build-time default. */
+    fun clearCredentials() {
+        _credentialsError.value = null
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                repository.clearCredentials()
+                refreshCredentialDisplay()
+            } catch (t: Throwable) {
+                _message.value = "Could not remove the stored credentials: ${t.message ?: "unknown error"}"
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun clearCredentialsError() { _credentialsError.value = null }
+
+    // ------------------------------------------------- credential display values
+
+    /**
+     * Display-only mirror of the credentials in effect.
+     *
+     * The TDLib session owns the real values; these exist so Compose has stable,
+     * readable state to render instead of reading (and decrypting) on every frame.
+     */
+    private val _apiIdInUse = MutableStateFlow(0)
+    val apiIdInUse: StateFlow<Int> = _apiIdInUse.asStateFlow()
+
+    private val _maskedApiHash = MutableStateFlow("—")
+    val maskedApiHash: StateFlow<String> = _maskedApiHash.asStateFlow()
+
+    private fun refreshCredentialDisplay() {
+        _apiIdInUse.value = runCatching { repository.effectiveApiId() }.getOrDefault(0)
+        _maskedApiHash.value = runCatching { repository.maskedApiHash() }.getOrDefault("—")
+    }
+
+    /** Public entry point so the UI can load the masked values on first composition. */
+    fun refreshCredentials() = refreshCredentialDisplay()
 
     // ---------------------------------------------------------------- storage
 
