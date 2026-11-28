@@ -34,25 +34,43 @@ Telegram TDLib. Files are stored as documents inside a private Telegram channel.
 
 ## Configure Telegram credentials
 
-For local builds, add these to `local.properties` (never commit this file):
+There are two ways to supply them, and the app supports both at once.
+
+### Per user, inside the app (default)
+
+Each user enters their **own** API ID and API hash in **Settings → Telegram API
+credentials**, or on the Home screen when the app starts without any credentials.
+Get a free pair from https://my.telegram.org → *API development tools*.
+
+Saved values are encrypted with **AES-256-GCM** using a key that lives in the Android
+Keystore (non-exportable, bound to this install), then written to a private
+`SharedPreferences` file. They are never logged, never synced, never committed, and
+never leave the device except to Telegram itself. A device-stored pair always takes
+precedence over the build-time default, so a user is never overridden by a shipped
+build.
+
+This is the intended production path: nothing has to be baked into the APK.
+
+### Build-time default (optional)
+
+For your own local builds, add these to `local.properties` (never commit this file):
 
 ```properties
 TELEGRAM_API_ID=123456
 TELEGRAM_API_HASH=your_api_hash
 ```
 
-GitHub Actions reads repository secrets:
-- `TELEGRAM_API_ID`
-- `TELEGRAM_API_HASH`
-
+GitHub Actions can read repository secrets `TELEGRAM_API_ID` / `TELEGRAM_API_HASH`.
 `app/build.gradle.kts` resolves each value from (in order): a Gradle command-line
-property (`-PTELEGRAM_API_ID=...`), `local.properties`, then the environment. The
-values are exposed through `BuildConfig`. They are application identifiers, not user
-login tokens. Never commit `local.properties`, OTPs, passwords or Telegram session
-files.
+property (`-PTELEGRAM_API_ID=...`), `local.properties`, then the environment, and
+exposes it through `BuildConfig`.
 
-If the credentials are missing the app still builds; it reports
-"Telegram API credentials are missing" instead of attempting a login.
+These are *application* identifiers, not user login tokens — an api_hash shipped in an
+APK can be extracted, which is exactly why the in-app flow above exists. Never commit
+`local.properties`, OTPs, passwords or Telegram session files.
+
+If neither source is populated the app still builds and starts; it asks the user for
+their credentials instead of attempting a login.
 
 ## Build
 
@@ -68,7 +86,8 @@ Push to `main` or run the workflow manually. It builds and validates the debug A
 then creates a GitHub Release with the APK attached.
 
 A green build proves the code compiles; it does **not** prove the Telegram login
-works. That requires real API credentials (secrets above) and a real account.
+works. That requires a real account and working API credentials, entered in the app
+or supplied at build time.
 
 ## Storage design
 
