@@ -1098,9 +1098,14 @@ class TelegramSession(
 
 /** Error surfaced from TDLib. */
 class TdException(val code: Int, message: String) : Exception(message) {
-    val isFloodWait: Boolean get() = code == 429 || message.startsWith("FLOOD_WAIT_")
+    /**
+     * Uses `super.message` on purpose: inside a subclass body an unqualified
+     * `message` resolves to the inherited `Throwable.message` (a `String?`),
+     * not this class's non-null constructor parameter, which would not compile.
+     */
+    val isFloodWait: Boolean get() = code == 429 || super.message.startsWith("FLOOD_WAIT_")
     val floodWaitSeconds: Long
-        get() = message.removePrefix("FLOOD_WAIT_").trim().toLongOrNull() ?: 0L
+        get() = super.message.removePrefix("FLOOD_WAIT_").trim().toLongOrNull() ?: 0L
     val isUnauthorized: Boolean get() = code == 401
 }
 
