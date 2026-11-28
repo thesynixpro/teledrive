@@ -1099,13 +1099,15 @@ class TelegramSession(
 /** Error surfaced from TDLib. */
 class TdException(val code: Int, message: String) : Exception(message) {
     /**
-     * Uses `super.message` on purpose: inside a subclass body an unqualified
-     * `message` resolves to the inherited `Throwable.message` (a `String?`),
-     * not this class's non-null constructor parameter, which would not compile.
+     * A local copy on purpose: inside a subclass body an unqualified `message`
+     * resolves to the inherited `Throwable.message`, which is `String?`, and
+     * `super.message` is nullable too, so neither can be used directly.
      */
-    val isFloodWait: Boolean get() = code == 429 || super.message.startsWith("FLOOD_WAIT_")
+    private val text: String = message
+
+    val isFloodWait: Boolean get() = code == 429 || text.startsWith("FLOOD_WAIT_")
     val floodWaitSeconds: Long
-        get() = super.message.removePrefix("FLOOD_WAIT_").trim().toLongOrNull() ?: 0L
+        get() = text.removePrefix("FLOOD_WAIT_").trim().toLongOrNull() ?: 0L
     val isUnauthorized: Boolean get() = code == 401
 }
 
