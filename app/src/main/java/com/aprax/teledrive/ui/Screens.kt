@@ -70,6 +70,8 @@ fun HomeRoute(
     onPassword: (String) -> Unit,
     onRegister: (String, String) -> Unit,
     onRetry: () -> Unit,
+    onSaveCredentials: (String, String) -> Unit,
+    credentialsError: String?,
     onCreateChannel: () -> Unit,
     onUseChannel: (Long) -> Unit,
     onDownload: (DriveFileEntity) -> Unit,
@@ -92,7 +94,7 @@ fun HomeRoute(
         }
         if (!ready) {
             item {
-                AppCard { AuthPanel(auth, busy, onPhone, onCode, onPassword, onRegister, onRetry) }
+                AppCard { AuthPanel(auth, busy, onPhone, onCode, onPassword, onRegister, onRetry, onSaveCredentials, credentialsError) }
                 Spacer(Modifier.height(14.dp))
             }
         } else {
@@ -195,7 +197,7 @@ private fun statusLine(auth: AuthState, connection: ConnectionState, storage: St
     is AuthState.WaitPassword -> "Waiting for your two-step password"
     is AuthState.WaitRegistration -> "Completing Telegram sign-up"
     is AuthState.WaitPhoneNumber -> "Enter your phone number to continue"
-    is AuthState.NotConfigured -> "API credentials are not configured"
+    is AuthState.NotConfigured -> "Waiting for your Telegram API credentials"
     is AuthState.Error -> "Error — see details below"
     is AuthState.Initializing -> "Starting…"
     is AuthState.LoggingOut -> "Signing out…"
