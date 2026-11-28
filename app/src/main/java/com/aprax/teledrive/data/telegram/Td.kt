@@ -1,79 +1,91 @@
-name: Build TeleDrive APK and publish Latest Release
+package com.aprax.teledrive.data.telegram
 
-on:
-  push:
-    branches: [ "main" ]
-  workflow_dispatch:
+import android.util.Log
+import org.drinkless.tdlib.TdApi
 
-permissions:
-  contents: write
+/**
+ * Small reflection bridge over the generated `org.drinkless.tdlib.TdApi` types.
+ *
+ * Why reflection: TDLib regenerates `TdApi` from the Telegram schema on every
+ * release, so constructor arity changes between versions. Every generated class,
+ * however, keeps a public no-arg constructor and public fields with stable names.
+ * Building requests as "empty object + named fields" therefore compiles cleanly
+ * against any recent `io.github.tdlib-android:core` and survives schema bumps.
+ *
+ * Field assignment is intentionally tolerant: a field that does not exist in the
+ * bundled schema is skipped (and logged) instead of failing the whole request.
+ * This matters because optional fields such as `sendMessage.topicId` were added
+ * and renamed across TDLib releases.
+ */
+internal object Td {
 
-concurrency:
-  group: teledrive-release
-  cancel-in-progress: false
+    private const val TAG = "Td"
+    const val PKG = "org.drinkless.tdlib.TdApi"
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+    /** Creates a new instance of `TdApi.<name>` using its public no-arg constructor. */
+    fun new(name: String): Any {
+        val cls = Class.forName("$PKG\$$name")
+        return cls.getDeclaredConstructor().newInstance()
+    }
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+    /** Creates a new instance of `TdApi.<name>`, or null when the class is absent. */
+    fun newOrNull(name: String): Any? = runCatching { new(name) }.getOrNull()
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+    /** Sets a public field by name on a TdApi object. */
+    fun set(target: Any, field: String, value: Any?) {
+        val f = target.javaClass.getField(field)
+        f.set(target, value)
+    }
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+    /**
+     * Sets a public field when it exists in the bundled schema.
+     *
+     * @return true when the field was written, false when it is unknown.
+     */
+    fun setIfPresent(target: Any, field: String, value: Any?): Boolean = runCatching {
+        target.javaClass.getField(field).set(target, value)
+    }.onFailure {
+        Log.d(TAG, "Field '$field' not present on ${target.javaClass.simpleName} (schema mismatch)")
+    }.isSuccess
 
-      - name: Accept Android licenses and install SDK packages
-        run: |
-          set +e
-          SDKMGR="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMGR" ]; then
-            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
-          fi
-          echo "sdkmanager: ${SDKMGR:-not found}"
-          yes | "$SDKMGR" --licenses || true
-          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          exit 0
+    /** Reads a public field by name from a TdApi object, or null when absent. */
+    fun get(target: Any, field: String): Any? = runCatching {
+        target.javaClass.getField(field).get(target)
+    }.getOrNull()
 
-      - name: Build debug APK
-        env:
-          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-        run: |
-          gradle --version
-          gradle wrapper --gradle-version 8.9
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+    fun getLong(target: Any, field: String): Long = (get(target, field) as? Number)?.toLong() ?: 0L
+    fun getInt(target: Any, field: String): Int = (get(target, field) as? Number)?.toInt() ?: 0
+    fun getBool(target: Any, field: String): Boolean = (get(target, field) as? Boolean) ?: false
+    fun getString(target: Any, field: String): String? = get(target, field) as? String
 
-      - name: Verify APK
-        run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+    /** Reads a nested TdApi object field, e.g. `message.content`. */
+    fun getObject(target: Any, field: String): Any? = get(target, field)
 
-      - name: Publish APK to GitHub Latest Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
-          body: |
-            Automated Android debug build.
+    /**
+     * Builds a TdApi function (a `Function` subclass) by class name with the
+     * given fields.
+     *
+     * The return type is deliberately `TdApi.Function<TdApi.Object>` (rather than
+     * `TdApi.Function<*>`) so that `Client.execute(query)` can infer its type
+     * parameter `T`. The cast is safe: every request type in the schema extends
+     * `TdApi.Function<TdApi.Object>`.
+     *
+     * @throws IllegalArgumentException when [name] is not a request type.
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun fn(name: String, vararg fields: Pair<String, Any?>): TdApi.Function<TdApi.Object> {
+        val obj = new(name)
+        require(obj is TdApi.Function<*>) { "$name is not a TdApi.Function" }
+        for (field in fields) setIfPresent(obj, field.first, field.second)
+        return obj as TdApi.Function<TdApi.Object>
+    }
 
-            Commit: ${{ github.sha }}
+    /** Convenience: builds a plain TdApi object (not a Function) with fields. */
+    fun obj(name: String, vararg fields: Pair<String, Any?>): Any {
+        val obj = new(name)
+        for (field in fields) setIfPresent(obj, field.first, field.second)
+        return obj
+    }
 
-            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
-            private storage channel and encrypted chunked transfers are implemented.
-            Sign in from the app's Home screen to use them.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          make_latest: true
-          generate_release_notes: true
+    fun isFunction(value: Any?): Boolean = value is TdApi.Function<*>
+}
