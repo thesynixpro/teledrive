@@ -57,14 +57,18 @@ fun AuthPanel(
     onSubmitCode: (String) -> Unit,
     onSubmitPassword: (String) -> Unit,
     onSubmitRegistration: (String, String) -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onSaveCredentials: (String, String) -> Unit,
+    credentialsError: String?
 ) {
     Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
         when (state) {
             is AuthState.Initializing -> BusyStep("Starting Telegram…", "Preparing the encrypted local session")
-            is AuthState.NotConfigured -> ErrorStep(
-                title = "Telegram credentials missing",
-                message = state.reason
+            is AuthState.NotConfigured -> CredentialsForm(
+                busy = busy,
+                initialApiId = "",
+                errorMessage = credentialsError,
+                onSave = onSaveCredentials
             )
             is AuthState.WaitPhoneNumber -> PhoneStep(busy, onSubmitPhone)
             is AuthState.WaitCode -> CodeStep(state, busy, onSubmitCode)
