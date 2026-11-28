@@ -1,79 +1,142 @@
-name: Build TeleDrive APK and publish Latest Release
+import java.util.Properties
 
-on:
-  push:
-    branches: [ "main" ]
-  workflow_dispatch:
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    kotlin("kapt")
+}
 
-permissions:
-  contents: write
+/**
+ * Telegram API credentials are *credentials*, not build output: they are never
+ * committed. They are resolved from (in order):
+ *
+ *   1. `-PTELEGRAM_API_ID=...` (or `-PTELEGRAM_API_HASH=...`) on the Gradle command line
+ *   2. `local.properties`
+ *   3. the environment (GitHub Actions secrets)
+ *
+ * Gradle does NOT expose `local.properties` entries as project properties, so the
+ * file is read explicitly here. Without that, a user following the README would
+ * silently get empty credentials and the app would refuse to connect.
+ */
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
 
-concurrency:
-  group: teledrive-release
-  cancel-in-progress: false
+fun secret(name: String): String =
+    (project.findProperty(name) as String?)?.trim().orEmpty()
+        .ifBlank { localProperties.getProperty(name)?.trim().orEmpty() }
+        .ifBlank { System.getenv(name)?.trim().orEmpty() }
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+/** Escapes a value so it can be embedded in a Java string literal. */
+fun kotlinStringLiteral(value: String): String {
+    val escaped = value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("$", "\\$")
+        .replace("\n", "\\n")
+        .replace("\r", "")
+    return "\"$escaped\""
+}
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+val telegramApiId = secret("TELEGRAM_API_ID")
+val telegramApiHash = secret("TELEGRAM_API_HASH")
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+android {
+    namespace = "com.aprax.teledrive"
+    compileSdk = 35
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+    defaultConfig {
+        applicationId = "com.aprax.teledrive"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
 
-      - name: Accept Android licenses and install SDK packages
-        run: |
-          set +e
-          SDKMGR="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMGR" ]; then
-            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
-          fi
-          echo "sdkmanager: ${SDKMGR:-not found}"
-          yes | "$SDKMGR" --licenses || true
-          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          exit 0
+        // Empty is a valid build: the app then reports "credentials missing" at
+        // runtime instead of crashing, and the build stays reproducible.
+        buildConfigField("String", "TELEGRAM_API_ID", kotlinStringLiteral(telegramApiId))
+        buildConfigField("String", "TELEGRAM_API_HASH", kotlinStringLiteral(telegramApiHash))
 
-      - name: Build debug APK
-        env:
-          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-        run: |
-          gradle --version
-          gradle wrapper --gradle-version 8.9
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+        /**
+         * The bundled TDLib AAR ships prebuilt `libtdjni.so` for exactly these four
+         * ABIs. Listing them keeps the APK from carrying an unwanted universal
+         * payload and guarantees the native library is packaged for every target.
+         */
+        ndk {
+            abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"))
+        }
+    }
 
-      - name: Verify APK
-        run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
-      - name: Publish APK to GitHub Latest Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
-          body: |
-            Automated Android debug build.
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
 
-            Commit: ${{ github.sha }}
+    buildTypes {
+        debug {
+            isMinifyEnabled = false
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
 
-            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
-            private storage channel and encrypted chunked transfers are implemented.
-            Sign in from the app's Home screen to use them.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          make_latest: true
-          generate_release_notes: true
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // TDLib is loaded by System.loadLibrary("tdjni") from the static
+        // initialiser of org.drinkless.tdlib.Client, so the .so files must stay
+        // uncompressed in the APK.
+        jniLibs.useLegacyPackaging = false
+    }
+
+    // Room cannot verify a schema it was not asked to export; exportSchema is
+    // false in TeleDriveDatabase, so no schema directory is required here.
+}
+
+kapt {
+    correctErrorTypes = true
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    kapt("androidx.room:room-compiler:2.6.1")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    /**
+     * Precompiled TDLib (raw `org.drinkless.tdlib.Client` + native `libtdjni.so`
+     * for all four ABIs, TDLib 1.8.71). Only `:core` is used — the `:ktx` wrapper
+     * is intentionally not pulled in because its `TdClient.init()` also sends
+     * `SetTdlibParameters`, which would fight with the explicit initialization in
+     * `TelegramSession`.
+     */
+    implementation("io.github.tdlib-android:core:0.1.3")
+
+    debugImplementation("androidx.compose.ui:ui-tooling")
+}
