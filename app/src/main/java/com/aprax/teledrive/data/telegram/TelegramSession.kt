@@ -1,79 +1,1108 @@
-name: Build TeleDrive APK and publish Latest Release
+package com.aprax.teledrive.data.telegram
 
-on:
-  push:
-    branches: [ "main" ]
-  workflow_dispatch:
+import android.content.Context
+import android.util.Log
+import com.aprax.teledrive.BuildConfig
+import com.aprax.teledrive.data.local.DriveFileEntity
+import com.aprax.teledrive.data.local.TransferDirection
+import com.aprax.teledrive.data.local.TransferEntity
+import com.aprax.teledrive.data.local.TransferState
+import com.aprax.teledrive.security.ChunkManifest
+import com.aprax.teledrive.security.CryptoManager
+import com.aprax.teledrive.security.FileEncryptor
+import com.aprax.teledrive.security.FileEncryptor.Companion.toHex
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.drinkless.tdlib.Client
+import org.drinkless.tdlib.TdApi
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
-permissions:
-  contents: write
+/** Phase of the authorization flow exposed to the UI. */
+sealed interface AuthState {
+    /** TDLib is starting or applying its parameters. */
+    data object Initializing : AuthState
+    /** Parameters missing/invalid: the app cannot talk to Telegram yet. */
+    data class NotConfigured(val reason: String) : AuthState
+    data object WaitPhoneNumber : AuthState
+    data class WaitCode(val phone: String, val hint: String, val codeLength: Int) : AuthState
+    data class WaitPassword(val hint: String) : AuthState
+    data class WaitRegistration(val termsOfService: String) : AuthState
+    /** Authorized and usable. Only set by TDLib's authorizationStateReady. */
+    data object Ready : AuthState
+    data object LoggingOut : AuthState
+    data object Closed : AuthState
+    data class Error(val message: String) : AuthState
+}
 
-concurrency:
-  group: teledrive-release
-  cancel-in-progress: false
+/** A private channel found on the account that could be reused as storage. */
+data class ChannelOption(val chatId: Long, val title: String, val memberCount: Int)
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+/** Phase of the storage-channel setup exposed to the UI. */
+sealed interface StorageState {
+    data object Unknown : StorageState
+    /** Authorized, no storage bound yet. [existing] lists matching channels. */
+    data class NeedsDecision(val existing: List<ChannelOption>) : StorageState
+    data class Ready(val chatId: Long, val title: String) : StorageState
+    data class Error(val message: String) : StorageState
+}
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+/** Live network state straight from TDLib's updateConnectionState. */
+data class ConnectionState(val label: String, val isConnected: Boolean)
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+/** Progress emitted while a transfer is running. */
+data class TransferProgress(
+    val transferId: String,
+    val fileName: String,
+    val direction: String,
+    val bytesTransferred: Long,
+    val totalBytes: Long,
+    val partIndex: Int,
+    val partCount: Int
+)
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+/**
+ * The single TDLib owner for the process.
+ *
+ * Everything here is driven by real TDLib responses: authorization states come
+ * from `updateAuthorizationState`, progress from `updateFile`, created chats from
+ * `createNewSupergroupChat`. Nothing is simulated — if a request fails the
+ * failure is reported to the UI as [AuthState.Error] / a thrown [TdException].
+ *
+ * TDLib persists its own session database in `filesDir/tdlib`, so the user logs
+ * in once; later launches resume directly at [AuthState.Ready].
+ */
+class TelegramSession(
+    private val context: Context,
+    private val crypto: CryptoManager
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prefs = context.getSharedPreferences("teledrive_session", Context.MODE_PRIVATE)
 
-      - name: Accept Android licenses and install SDK packages
-        run: |
-          set +e
-          SDKMGR="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMGR" ]; then
-            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
-          fi
-          echo "sdkmanager: ${SDKMGR:-not found}"
-          yes | "$SDKMGR" --licenses || true
-          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          exit 0
+    private val _authState = MutableStateFlow<AuthState>(AuthState.Initializing)
+    val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
-      - name: Build debug APK
-        env:
-          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-        run: |
-          gradle --version
-          gradle wrapper --gradle-version 8.9
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+    private val _storageState = MutableStateFlow<StorageState>(StorageState.Unknown)
+    val storageState: StateFlow<StorageState> = _storageState.asStateFlow()
 
-      - name: Verify APK
-        run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+    private val _connection = MutableStateFlow(ConnectionState("Starting", false))
+    val connection: StateFlow<ConnectionState> = _connection.asStateFlow()
 
-      - name: Publish APK to GitHub Latest Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
-          body: |
-            Automated Android debug build.
+    private val _profile = MutableStateFlow<Profile?>(null)
+    val profile: StateFlow<Profile?> = _profile.asStateFlow()
 
-            Commit: ${{ github.sha }}
+    private val _progress = MutableSharedFlow<TransferProgress>(extraBufferCapacity = 256)
+    val progress: SharedFlow<TransferProgress> = _progress.asSharedFlow()
 
-            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
-            private storage channel and encrypted chunked transfers are implemented.
-            Sign in from the app's Home screen to use them.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          make_latest: true
-          generate_release_notes: true
+    /** Every transfer state change, so the repository can persist it. */
+    private val _transferUpdates = MutableSharedFlow<TransferEntity>(extraBufferCapacity = 256)
+    val transferUpdates: SharedFlow<TransferEntity> = _transferUpdates.asSharedFlow()
+
+    /** Every completed upload, so the repository can index it. */
+    private val _fileUploaded = MutableSharedFlow<DriveFileEntity>(extraBufferCapacity = 64)
+    val fileUploaded: SharedFlow<DriveFileEntity> = _fileUploaded.asSharedFlow()
+
+    private var client: Client? = null
+    @Volatile private var started = false
+    @Volatile private var parametersSent = false
+
+    /** Maps a local file path being uploaded to its transfer id, for progress. */
+    private val uploadPathIndex = ConcurrentHashMap<String, String>()
+    private val uploadFileIds = ConcurrentHashMap<String, Int>()
+    private val running = ConcurrentHashMap<String, Boolean>()
+
+    /**
+     * Transfer ids the user cancelled. Kept separate from [running] so a cancel can
+     * be told apart from a transfer that never started, and so retrying the same
+     * transfer id works after a cancel.
+     */
+    private val cancelledTransfers = ConcurrentHashMap<String, Boolean>()
+
+    data class Profile(val id: Long, val firstName: String, val lastName: String, val username: String, val phone: String) {
+        val displayName: String get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Telegram user" }
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+
+    /**
+     * Starts TDLib once per process. Safe to call from the UI on every recomposition
+     * because [started] guards it.
+     */
+    fun start() {
+        if (started) return
+        started = true
+
+        if (apiId() == 0 || BuildConfig.TELEGRAM_API_HASH.isBlank()) {
+            _authState.value = AuthState.NotConfigured(
+                "Telegram API credentials are missing. Set TELEGRAM_API_ID and TELEGRAM_API_HASH " +
+                    "in local.properties (or the GitHub secrets) and rebuild."
+            )
+            _connection.value = ConnectionState("Not configured", false)
+            return
+        }
+
+        try {
+            val created = Client.create(
+                { update -> onUpdate(update) },
+                { t -> Log.w(TAG, "update handler threw", t) },
+                { t -> Log.w(TAG, "result handler threw", t) }
+            )
+            client = created
+            runCatching {
+                Client.execute(Td.fn("SetLogVerbosityLevel", "newVerbosityLevel" to if (BuildConfig.DEBUG) 2 else 1))
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "TDLib failed to start", t)
+            _authState.value = AuthState.Error("Could not start TDLib: ${t.message ?: t.javaClass.simpleName}")
+            _connection.value = ConnectionState("Offline", false)
+        }
+    }
+
+    /**
+     * Sends setTdlibParameters. TDLib only accepts this in authorizationStateWaitTdlibParameters,
+     * which is why it is triggered from [handleAuth] rather than from [start].
+     */
+    private suspend fun sendParameters() {
+        if (parametersSent) return
+        val base = File(context.filesDir, "tdlib").apply { mkdirs() }
+        val filesDir = File(base, "files").apply { mkdirs() }
+        val key = crypto.rawDataKey(prefs)
+        val fields: Array<Pair<String, Any?>> = arrayOf(
+            "useTestDc" to false,
+            "databaseDirectory" to base.absolutePath,
+            "filesDirectory" to filesDir.absolutePath,
+            "databaseEncryptionKey" to key,
+            "useFileDatabase" to true,
+            "useChatInfoDatabase" to true,
+            "useMessageDatabase" to true,
+            "useSecretChats" to false,
+            "apiId" to apiId(),
+            "apiHash" to BuildConfig.TELEGRAM_API_HASH,
+            "systemLanguageCode" to "en",
+            "deviceModel" to deviceModel(),
+            "systemVersion" to android.os.Build.VERSION.RELEASE.orEmpty(),
+            "applicationVersion" to BuildConfig.VERSION_NAME
+        )
+        try {
+            send(buildTdlibParameters(fields))
+            parametersSent = true
+        } catch (t: Throwable) {
+            _authState.value = AuthState.Error(describe("TDLib initialization failed", t))
+        }
+    }
+
+    /**
+     * Newer TDLib schemas take the parameters as flat fields on setTdlibParameters;
+     * older ones nest them in a `tdlibParameters` object. Both shapes are built so
+     * the app keeps working across `io.github.tdlib-android:core` updates.
+     */
+    private fun buildTdlibParameters(fields: Array<Pair<String, Any?>>): TdApi.Function<*> {
+        val flat = Td.new("SetTdlibParameters")
+        var nested = false
+        for (field in fields) {
+            if (Td.setIfPresent(flat, field.first, field.second)) continue
+            // Unknown flat field: the schema may use a nested parameters object.
+            val holder = Td.newOrNull("TdlibParameters") ?: continue
+            if (Td.setIfPresent(holder, field.first, field.second)) nested = true
+        }
+        if (nested) {
+            Td.setIfPresent(flat, "parameters", holderOrNull(fields))
+        }
+        return flat as TdApi.Function<*>
+    }
+
+    private fun holderOrNull(fields: Array<Pair<String, Any?>>): Any? {
+        val holder = Td.newOrNull("TdlibParameters") ?: return null
+        for (field in fields) Td.setIfPresent(holder, field.first, field.second)
+        return holder
+    }
+
+    /** Sends close and releases the native client. The room is fully torn down. */
+    fun stop() {
+        val current = client ?: return
+        started = false
+        parametersSent = false
+        client = null
+        runCatching { current.send(Td.fn("Close"), null) }
+    }
+
+    /**
+     * Recovers from a fatal TDLib failure: drops the existing client and starts a
+     * fresh one. Backs the "Try again" button, which previously had no handler.
+     */
+    fun restart() {
+        val current = client
+        started = false
+        parametersSent = false
+        client = null
+        runCatching { current?.send(Td.fn("Close"), null) }
+
+        downloadWaiters.values.forEach { it.cancel() }
+        downloadWaiters.clear()
+        downloadFileIds.clear()
+        uploadPathIndex.clear()
+        uploadFileIds.clear()
+        running.clear()
+        cancelledTransfers.clear()
+
+        _authState.value = AuthState.Initializing
+        _connection.value = ConnectionState("Starting", false)
+        _storageState.value = StorageState.Unknown
+        _profile.value = null
+        start()
+    }
+
+    // ------------------------------------------------------------ request plumbing
+
+    /**
+     * Sends a request and suspends until TDLib answers.
+     *
+     * @throws TdException when TDLib returns `TdApi.Error`.
+     */
+    suspend fun send(function: TdApi.Function<*>): TdApi.Object = withContext(Dispatchers.IO) {
+        val active = client ?: throw TdException(500, "TDLib is not running")
+        // The explicit type argument matters: without it the lambda body (which
+        // ends in resumeWith -> Unit) would make this suspendCancellableCoroutine<Unit>
+        // and the function would not return TdApi.Object.
+        suspendCancellableCoroutine<TdApi.Object> { continuation ->
+            try {
+                @Suppress("UNCHECKED_CAST")
+                active.send(function as TdApi.Function<TdApi.Object>) { result ->
+                    if (result is TdApi.Error) {
+                        continuation.resumeWith(
+                            Result.failure(TdException(result.code, result.message))
+                        )
+                    } else {
+                        continuation.resumeWith(Result.success(result))
+                    }
+                }
+            } catch (t: Throwable) {
+                continuation.resumeWith(Result.failure(t))
+            }
+        }
+    }
+
+    /** Named-field variant of [send]; unknown fields are skipped, not fatal. */
+    suspend fun send(name: String, vararg fields: Pair<String, Any?>): TdApi.Object =
+        send(Td.fn(name, *fields))
+
+    private suspend inline fun <reified T : TdApi.Object> sendAs(
+        name: String,
+        vararg fields: Pair<String, Any?>
+    ): T {
+        val result = send(name, *fields)
+        return result as? T
+            ?: throw TdException(500, "$name returned ${result.javaClass.simpleName}, expected ${T::class.java.simpleName}")
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    private fun onUpdate(update: TdApi.Object) {
+        when (update) {
+            is TdApi.UpdateAuthorizationState -> handleAuth(update.authorizationState)
+            is TdApi.UpdateConnectionState -> handleConnection(update.state)
+            is TdApi.UpdateFile -> handleFile(update.file)
+            else -> Unit
+        }
+    }
+
+    private fun handleConnection(state: TdApi.ConnectionState) {
+        _connection.value = when (state) {
+            is TdApi.ConnectionStateReady -> ConnectionState("Connected", true)
+            is TdApi.ConnectionStateConnecting -> ConnectionState("Connecting…", false)
+            is TdApi.ConnectionStateConnectingToProxy -> ConnectionState("Connecting to proxy…", false)
+            is TdApi.ConnectionStateUpdating -> ConnectionState("Updating…", true)
+            is TdApi.ConnectionStateWaitingForNetwork -> ConnectionState("Waiting for network", false)
+            else -> ConnectionState("Connecting…", false)
+        }
+    }
+
+    private fun handleAuth(state: TdApi.AuthorizationState) {
+        when (state) {
+            is TdApi.AuthorizationStateWaitTdlibParameters -> {
+                _authState.value = AuthState.Initializing
+                scope.launch { sendParameters() }
+            }
+            is TdApi.AuthorizationStateWaitPhoneNumber -> {
+                _authState.value = AuthState.WaitPhoneNumber
+            }
+            is TdApi.AuthorizationStateWaitCode -> {
+                val info = Td.getObject(state, "codeInfo")
+                val type = info?.let { Td.getObject(it, "type") }
+                _authState.value = AuthState.WaitCode(
+                    phone = info?.let { Td.getString(it, "phoneNumber") } ?: prefs.getString(PREF_PHONE, "").orEmpty(),
+                    hint = codeHint(type),
+                    // AuthenticationCodeInfo itself has no codeLength field; the
+                    // length lives on its `type` (AuthenticationCodeType*). Fall
+                    // back to 5 when the schema does not expose it.
+                    codeLength = type?.let { Td.getInt(it, "length") }?.takeIf { it > 0 } ?: 5
+                )
+            }
+            is TdApi.AuthorizationStateWaitPassword -> {
+                val hint = Td.getString(state, "passwordHint").orEmpty()
+                _authState.value = AuthState.WaitPassword(hint)
+            }
+            is TdApi.AuthorizationStateWaitRegistration -> {
+                val terms = Td.getObject(state, "termsOfService")
+                val text = terms?.let { Td.getObject(it, "text") }?.let { Td.getString(it, "text") }
+                _authState.value = AuthState.WaitRegistration(text.orEmpty())
+            }
+            is TdApi.AuthorizationStateReady -> {
+                _authState.value = AuthState.Ready
+                scope.launch { onAuthorized() }
+            }
+            is TdApi.AuthorizationStateLoggingOut -> _authState.value = AuthState.LoggingOut
+            is TdApi.AuthorizationStateClosing -> _authState.value = AuthState.Closed
+            is TdApi.AuthorizationStateClosed -> {
+                _authState.value = AuthState.Closed
+                _storageState.value = StorageState.Unknown
+                _profile.value = null
+            }
+            else -> {
+                // States this build does not handle (email login, payment, etc.)
+                val name = state.javaClass.simpleName.removePrefix("AuthorizationState")
+                _authState.value = AuthState.Error(
+                    "This account requires an unimplemented Telegram step: $name"
+                )
+            }
+        }
+    }
+
+    private fun codeHint(type: Any?): String = when (type?.javaClass?.simpleName) {
+        "AuthenticationCodeTypeSms" -> "Enter the code from the SMS"
+        "AuthenticationCodeTypeCall" -> "Enter the code from the automated call"
+        "AuthenticationCodeTypeFlashCall" -> "Answer the incoming call and type the number shown"
+        "AuthenticationCodeTypeMissedCall" -> "Enter the last digits of the missed call"
+        "AuthenticationCodeTypeFragment" -> "Open Fragment and confirm the code"
+        "AuthenticationCodeTypeFirebaseAndroid" -> "Enter the app verification code"
+        else -> "Enter the code Telegram sent you"
+    }
+
+    private suspend fun onAuthorized() {
+        fetchProfile()
+        waitForStorage()
+    }
+
+    private suspend fun fetchProfile() {
+        runCatching { sendAs<TdApi.User>("GetMe") }.onSuccess { user ->
+            _profile.value = Profile(
+                id = user.id,
+                firstName = Td.getString(user, "firstName").orEmpty(),
+                lastName = Td.getString(user, "lastName").orEmpty(),
+                username = Td.getString(user, "username").orEmpty(),
+                phone = Td.getString(user, "phoneNumber").orEmpty()
+            )
+        }.onFailure { Log.w(TAG, "getMe failed", it) }
+    }
+
+    // ------------------------------------------------------------- auth actions
+
+    /** Step 1: submits the phone number. TDLib then moves to WaitCode/WaitPassword. */
+    suspend fun submitPhoneNumber(rawPhone: String) {
+        val phone = normalizePhone(rawPhone)
+        require(phone.length > 3) { "Enter a valid phone number in international format" }
+        prefs.edit().putString(PREF_PHONE, phone).apply()
+        val settings = Td.obj(
+            "PhoneNumberAuthenticationSettings",
+            "allowFlashCall" to false,
+            "allowMissedCall" to false,
+            "isCurrentPhoneNumber" to false,
+            "hasUnknownPhoneNumber" to false,
+            "allowSmsRetrieverApi" to false
+        )
+        send("SetAuthenticationPhoneNumber", "phoneNumber" to phone, "settings" to settings)
+    }
+
+    /** Step 2: submits the login code. The state machine handles what happens next. */
+    suspend fun submitCode(code: String) {
+        require(code.isNotBlank()) { "Enter the code" }
+        send(
+            "CheckAuthenticationCode",
+            "code" to code.trim(),
+            "firstName" to "",
+            "lastName" to ""
+        )
+    }
+
+    /** Step 3 (optional): submits the Two-Step Verification cloud password. */
+    suspend fun submitPassword(password: String) {
+        require(password.isNotEmpty()) { "Enter your password" }
+        send("CheckAuthenticationPassword", "password" to password)
+    }
+
+    /** Used when Telegram asks a brand-new account to complete registration. */
+    suspend fun submitRegistration(firstName: String, lastName: String) {
+        require(firstName.isNotBlank()) { "First name is required" }
+        send(
+            "RegisterUser",
+            "firstName" to firstName.trim(),
+            "lastName" to lastName.trim(),
+            "disableNotification" to false
+        )
+    }
+
+    /**
+     * Logs out: TDLib destroys the server-side session and wipes the local database,
+     * so the next launch starts again at WaitPhoneNumber.
+     */
+    suspend fun logOut() {
+        runCatching { send("LogOut") }
+        prefs.edit()
+            .remove(PREF_STORAGE_CHAT_ID)
+            .remove(PREF_STORAGE_TITLE)
+            .remove(PREF_PHONE)
+            .apply()
+        _storageState.value = StorageState.Unknown
+        _profile.value = null
+    }
+
+    // -------------------------------------------------- storage channel handling
+
+    /**
+     * Looks for a usable private channel. Called after login only; it never creates
+     * anything, it just decides between "bind existing" and "ask the user".
+     */
+    private suspend fun waitForStorage() {
+        val storedId = prefs.getLong(PREF_STORAGE_CHAT_ID, 0L)
+        if (storedId != 0L) {
+            val bound = runCatching { sendAs<TdApi.Chat>("GetChat", "chatId" to storedId) }
+            bound.onSuccess { chat ->
+                val title = chat.title.orEmpty().ifBlank { prefs.getString(PREF_STORAGE_TITLE, STORAGE_TITLE).orEmpty() }
+                _storageState.value = StorageState.Ready(storedId, title)
+                return
+            }.onFailure {
+                Log.w(TAG, "Stored storage chat is gone, re-detecting", it)
+                prefs.edit().remove(PREF_STORAGE_CHAT_ID).apply()
+            }
+        }
+        _storageState.value = StorageState.NeedsDecision(findChannels())
+    }
+
+    /** Searches the account for private channels that could already be the drive. */
+    private suspend fun findChannels(): List<ChannelOption> {
+        val chats = runCatching { sendAs<TdApi.Chats>("SearchChats", "query" to STORAGE_TITLE, "limit" to 20) }
+            .getOrElse { return emptyList() }
+        val found = ArrayList<ChannelOption>()
+        for (chatId in chats.chatIds) {
+            val chat = runCatching { sendAs<TdApi.Chat>("GetChat", "chatId" to chatId) }.getOrNull() ?: continue
+            val type = Td.getObject(chat, "type") ?: continue
+            if (type.javaClass.simpleName != "ChatTypeSupergroup") continue
+            if (!Td.getBool(type, "isChannel")) continue
+            if (Td.getBool(chat, "hasProtectedContent")) {
+                // Protected channels forbid saving/exporting; unusable as a drive.
+                continue
+            }
+            found.add(
+                ChannelOption(
+                    chatId = chatId,
+                    title = chat.title.orEmpty(),
+                    memberCount = Td.getInt(chat, "memberCount")
+                )
+            )
+        }
+        return found
+    }
+
+    /** Binds an existing channel the user picked. */
+    suspend fun useExistingChannel(chatId: Long) {
+        val chat = sendAs<TdApi.Chat>("GetChat", "chatId" to chatId)
+        val title = chat.title.orEmpty().ifBlank { STORAGE_TITLE }
+        prefs.edit().putLong(PREF_STORAGE_CHAT_ID, chatId).putString(PREF_STORAGE_TITLE, title).apply()
+        _storageState.value = StorageState.Ready(chatId, title)
+    }
+
+    /**
+     * Creates the private storage channel. Only ever called after the user confirms
+     * in the UI — nothing is created implicitly during login.
+     */
+    suspend fun createStorageChannel(): Long {
+        val chat = sendAs<TdApi.Chat>(
+            "CreateNewSupergroupChat",
+            "title" to STORAGE_TITLE,
+            "isForum" to false,
+            "isChannel" to true,
+            "description" to "TeleDrive - Aprax backup storage. Created by the TeleDrive app.",
+            "location" to null,
+            "messageAutoDeleteTime" to 0,
+            "forImport" to false
+        )
+        prefs.edit().putLong(PREF_STORAGE_CHAT_ID, chat.id).putString(PREF_STORAGE_TITLE, chat.title.orEmpty()).apply()
+        _storageState.value = StorageState.Ready(chat.id, chat.title.orEmpty().ifBlank { STORAGE_TITLE })
+        return chat.id
+    }
+
+    // -------------------------------------------------------------- file tracking
+
+    /** fileId -> waiter for a finished download. */
+    private val downloadWaiters = ConcurrentHashMap<Int, kotlinx.coroutines.CompletableDeferred<Unit>>()
+    /** fileId -> transfer id, for download progress. */
+    private val downloadFileIds = ConcurrentHashMap<Int, String>()
+
+    private fun handleFile(file: TdApi.File) {
+        val local = Td.getObject(file, "local") ?: return
+        val remote = Td.getObject(file, "remote")
+        val path = Td.getString(local, "path").orEmpty()
+        val completed = Td.getBool(local, "isDownloadingCompleted")
+        val downloaded = Td.getLong(local, "downloadedSize")
+        val total = Td.getLong(file, "expectedSize").takeIf { it > 0 }
+            ?: maxOf(downloaded, Td.getLong(file, "size"))
+
+        // Upload progress is matched by the local path we are sending.
+        val uploadTransfer = uploadPathIndex[path]
+        if (uploadTransfer != null && remote != null) {
+            val uploaded = Td.getLong(remote, "uploadedSize")
+            val active = Td.getBool(remote, "isUploadingActive")
+            emitProgress(uploadTransfer, path.substringAfterLast('/'), TransferDirection.UPLOAD, uploaded, total)
+            if (!active && uploaded >= total && total > 0) uploadPathIndex.remove(path)
+        }
+
+        // Download progress is matched by file id.
+        val downloadTransfer = downloadFileIds[file.id]
+        if (downloadTransfer != null) {
+            emitProgress(downloadTransfer, path.substringAfterLast('/'), TransferDirection.DOWNLOAD, downloaded, total)
+        }
+        if (completed) {
+            downloadWaiters.remove(file.id)?.complete(Unit)
+        }
+    }
+
+    private fun emitProgress(id: String, name: String, direction: String, bytes: Long, total: Long) {
+        _progress.tryEmit(
+            TransferProgress(
+                transferId = id,
+                fileName = name,
+                direction = direction,
+                bytesTransferred = bytes,
+                totalBytes = total,
+                partIndex = 1,
+                partCount = 1
+            )
+        )
+    }
+
+    // ------------------------------------------------------------------- upload
+
+    /**
+     * Uploads [source] into the storage channel.
+     *
+     * Large files are split into parts no bigger than [CHUNK_SIZE]; every part is a
+     * normal Telegram document and the manifest in its caption records ordering and
+     * hashes, so the original can be reassembled. This works *with* Telegram's
+     * limits rather than around them: each part is an ordinary message the account
+     * is allowed to send.
+     */
+    suspend fun upload(
+        source: File,
+        name: String,
+        mimeType: String,
+        encrypt: Boolean,
+        transferId: String = UUID.randomUUID().toString(),
+        sourceUri: String? = null,
+        onTransferUpdate: (TransferEntity) -> Unit = {}
+    ): DriveFileEntity = withContext(Dispatchers.IO) {
+        val chatId = requireStorageChatId()
+        val work = File(context.cacheDir, "upload_$transferId").apply { mkdirs() }
+        try {
+            val fileId = UUID.randomUUID().toString()
+            onTransferUpdate(
+                TransferEntity(
+                    id = transferId,
+                    fileName = name,
+                    direction = TransferDirection.UPLOAD,
+                    state = TransferState.RUNNING,
+                    bytesTransferred = 0,
+                    totalBytes = source.length(),
+                    driveFileId = fileId,
+                    errorMessage = null,
+                    sourceUri = sourceUri,
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            running[transferId] = true
+
+            val dataKey = crypto.dataKey(prefs)
+            val payload: File
+            val plainSha: String
+            if (encrypt) {
+                payload = File(work, "payload.enc")
+                plainSha = FileEncryptor(crypto, dataKey).encrypt(source, payload)
+            } else {
+                payload = source
+                plainSha = sha256(source)
+            }
+
+            val parts = split(payload, work)
+            val messageIds = LongArray(parts.size)
+            val header = ChunkManifest(
+                fileId = fileId,
+                originalName = name,
+                mimeType = mimeType,
+                originalSize = source.length(),
+                sha256 = plainSha,
+                encrypted = encrypt,
+                partCount = parts.size,
+                createdAtEpochMs = System.currentTimeMillis()
+            )
+            // Captions are written with the first message, so no separate
+            // editMessageCaption round-trip is needed. Part 0 carries the file
+            // header; every part carries its own index + hash.
+            val headerCaption = ChunkManifest.encodeHeader(header)
+
+            for (index in parts.indices) {
+                if (cancelledTransfers.containsKey(transferId)) throw TransferCancelledException()
+                val part = parts[index]
+                uploadPathIndex[part.absolutePath] = transferId
+                val caption = if (index == 0) headerCaption else ChunkManifest.encodePart(index, sha256(part))
+                val message = sendAs<TdApi.Message>(
+                    "SendMessage",
+                    "chatId" to chatId,
+                    "topicId" to null,
+                    "replyTo" to null,
+                    "options" to null,
+                    "replyMarkup" to null,
+                    "inputMessageContent" to inputDocument(part, mimeType, caption)
+                )
+                messageIds[index] = message.id
+                emitProgress(transferId, name, TransferDirection.UPLOAD, (index + 1).toLong(), parts.size.toLong())
+            }
+
+            val entity = DriveFileEntity(
+                id = fileId,
+                name = name,
+                mimeType = mimeType,
+                sizeBytes = source.length(),
+                telegramChatId = chatId,
+                telegramMessageIds = messageIds.joinToString(","),
+                sha256 = plainSha,
+                parentFolderId = null,
+                isEncrypted = encrypt,
+                chunkCount = parts.size,
+                remoteUniqueId = null,
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+            _fileUploaded.tryEmit(entity)
+            onTransferUpdate(transferState(transferId, name, TransferDirection.UPLOAD, TransferState.COMPLETED, source.length(), source.length(), fileId, null, sourceUri))
+            entity
+        } catch (t: Throwable) {
+            onTransferUpdate(
+                transferState(
+                    transferId, name, TransferDirection.UPLOAD,
+                    if (t is TransferCancelledException) TransferState.CANCELLED else TransferState.FAILED,
+                    0, source.length(), null, describe("Upload failed", t), sourceUri
+                )
+            )
+            throw t
+        } finally {
+            running.remove(transferId)
+            cancelledTransfers.remove(transferId)
+            uploadPathIndex.entries.removeAll { it.value == transferId }
+            work.deleteRecursively()
+        }
+    }
+
+    private fun emptyEntities(): Any {
+        // FormattedText.entities is TdApi.TextEntity[]; a plain Array<Any> would be
+        // rejected by reflection, so build an array of the right component type.
+        val cls = runCatching { Class.forName("${Td.PKG}\$TextEntity") }.getOrNull()
+        return if (cls != null) java.lang.reflect.Array.newInstance(cls, 0)!! else emptyArray<Any>()
+    }
+
+    private fun inputDocument(file: File, mimeType: String, caption: String): Any {
+        val inputFile = Td.obj("InputFileLocal", "path" to file.absolutePath)
+        val formatted = Td.obj("FormattedText", "text" to caption, "entities" to emptyEntities())
+        return Td.obj(
+            "InputMessageDocument",
+            "document" to inputFile,
+            "thumbnail" to null,
+            "disableContentTypeDetection" to false,
+            "caption" to formatted
+        )
+    }
+
+    /**
+     * Rewrites only the header caption (part 0) — used by rename. Every other
+     * part caption holds nothing but its own index and hash, so it is untouched.
+     */
+    private suspend fun rewriteHeaderCaption(chatId: Long, messageId: Long, manifest: ChunkManifest) {
+        val formatted = Td.obj(
+            "FormattedText",
+            "text" to ChunkManifest.encodeHeader(manifest),
+            "entities" to emptyEntities()
+        )
+        send(
+            "EditMessageCaption",
+            "chatId" to chatId,
+            "messageId" to messageId,
+            "replyMarkup" to null,
+            "caption" to formatted,
+            "showCaptionAboveMedia" to false
+        )
+    }
+
+    // ----------------------------------------------------------------- download
+
+    /**
+     * Downloads a stored file back to [destination], verifying hashes.
+     *
+     * @throws IllegalStateException when the manifest is missing or the checksum fails.
+     */
+    suspend fun download(
+        entity: DriveFileEntity,
+        destination: File,
+        transferId: String = UUID.randomUUID().toString(),
+        onTransferUpdate: (TransferEntity) -> Unit = {}
+    ): File = withContext(Dispatchers.IO) {
+        val work = File(context.cacheDir, "download_$transferId").apply { mkdirs() }
+        try {
+            onTransferUpdate(
+                TransferEntity(
+                    id = transferId,
+                    fileName = entity.name,
+                    direction = TransferDirection.DOWNLOAD,
+                    state = TransferState.RUNNING,
+                    bytesTransferred = 0,
+                    totalBytes = entity.sizeBytes,
+                    driveFileId = entity.id,
+                    errorMessage = null,
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            running[transferId] = true
+
+            val manifest = readManifest(entity)
+                ?: throw IllegalStateException("Storage manifest is missing for ${entity.name}")
+            val partFiles = ArrayList<File>(manifest.parts.size)
+            for (part in manifest.parts) {
+                if (cancelledTransfers.containsKey(transferId)) throw TransferCancelledException()
+                partFiles.add(downloadPart(entity.telegramChatId, part, work, transferId, entity.name, manifest))
+            }
+
+            val assembled = File(work, "assembled.bin")
+            assembled.outputStream().use { out ->
+                for (part in partFiles) {
+                    part.inputStream().use { it.copyTo(out) }
+                    part.delete()
+                }
+            }
+
+            if (manifest.encrypted) {
+                val key = crypto.dataKey(prefs)
+                destination.parentFile?.mkdirs()
+                FileEncryptor(crypto, key).decrypt(assembled, destination, manifest.sha256)
+            } else {
+                destination.parentFile?.mkdirs()
+                assembled.copyTo(destination, overwrite = true)
+                val actual = sha256(destination)
+                check(actual.equals(manifest.sha256, ignoreCase = true)) {
+                    "Checksum mismatch: expected ${manifest.sha256} but got $actual"
+                }
+            }
+
+            onTransferUpdate(
+                transferState(
+                    transferId, entity.name, TransferDirection.DOWNLOAD, TransferState.COMPLETED,
+                    entity.sizeBytes, entity.sizeBytes, entity.id, null
+                )
+            )
+            destination
+        } catch (t: Throwable) {
+            onTransferUpdate(
+                transferState(
+                    transferId, entity.name, TransferDirection.DOWNLOAD,
+                    if (t is TransferCancelledException) TransferState.CANCELLED else TransferState.FAILED,
+                    0, entity.sizeBytes, entity.id, describe("Download failed", t)
+                )
+            )
+            throw t
+        } finally {
+            running.remove(transferId)
+            cancelledTransfers.remove(transferId)
+            work.deleteRecursively()
+        }
+    }
+
+    /**
+     * Rebuilds the full manifest from the channel.
+     *
+     * The header (name, size, plaintext hash, encryption flag) comes from part 0's
+     * caption; the ordered message ids come from the Room index; and each part's
+     * own hash is read back from its own caption. Nothing is guessed.
+     */
+    private suspend fun readManifest(entity: DriveFileEntity): ChunkManifest? {
+        val ids = entity.telegramMessageIds.split(",").mapNotNull { it.trim().toLongOrNull() }
+        if (ids.isEmpty()) return null
+
+        val first = runCatching { sendAs<TdApi.Message>("GetMessage", "chatId" to entity.telegramChatId, "messageId" to ids.first()) }
+            .getOrNull() ?: return null
+        val headerCaption = messageCaption(Td.getObject(first, "content") ?: return null)
+        val header = ChunkManifest.parseHeader(headerCaption) ?: return null
+
+        val parts = ArrayList<ChunkManifest.Part>(ids.size)
+        for (index in ids.indices) {
+            val messageId = ids[index]
+            if (index == 0) {
+                parts.add(ChunkManifest.Part(0, messageId, 0L, ""))
+                continue
+            }
+            val message = runCatching { sendAs<TdApi.Message>("GetMessage", "chatId" to entity.telegramChatId, "messageId" to messageId) }
+                .getOrNull() ?: continue
+            val content = Td.getObject(message, "content") ?: continue
+            val marker = ChunkManifest.parsePart(messageCaption(content))
+            parts.add(
+                ChunkManifest.Part(
+                    index = index,
+                    messageId = messageId,
+                    size = 0L,
+                    sha256 = marker?.takeIf { it.first == index }?.second.orEmpty()
+                )
+            )
+        }
+        if (parts.isEmpty()) return null
+        return header.copy(parts = parts, partCount = parts.size)
+    }
+
+    private fun messageCaption(content: Any): String? {
+        val caption = Td.getObject(content, "caption") ?: return null
+        return Td.getString(caption, "text")
+    }
+
+    private fun messageFileId(content: Any): Int {
+        val document = Td.getObject(content, "document") ?: return 0
+        val file = Td.getObject(document, "document") ?: return 0
+        return Td.getInt(file, "id")
+    }
+
+    /**
+     * Downloads one part and waits for completion.
+     *
+     * The waiter is registered *before* downloadFile is sent, and the immediate
+     * response is checked too, so neither a fast completion nor a lost update can
+     * leave this hanging.
+     */
+    private suspend fun downloadPart(
+        chatId: Long,
+        part: ChunkManifest.Part,
+        work: File,
+        transferId: String,
+        name: String,
+        manifest: ChunkManifest
+    ): File {
+        val message = sendAs<TdApi.Message>("GetMessage", "chatId" to chatId, "messageId" to part.messageId)
+        val content = Td.getObject(message, "content")
+            ?: throw IllegalStateException("Part ${part.index} has no content")
+        val fileId = messageFileId(content)
+        check(fileId != 0) { "Part ${part.index} is not a document" }
+
+        val waiter = kotlinx.coroutines.CompletableDeferred<Unit>()
+        downloadWaiters[fileId] = waiter
+        downloadFileIds[fileId] = transferId
+        try {
+            val file = sendAs<TdApi.File>(
+                "DownloadFile",
+                "fileId" to fileId,
+                "priority" to 16,
+                "offset" to 0L,
+                "limit" to 0L,
+                "synchronous" to false
+            )
+            val local = Td.getObject(file, "local")
+            val path = local?.let { Td.getString(it, "path") }.orEmpty()
+            val done = local?.let { Td.getBool(it, "isDownloadingCompleted") } ?: false
+            if (done && path.isNotBlank()) {
+                waiter.complete(Unit)
+            } else {
+                withTimeoutOrNull(DOWNLOAD_TIMEOUT_MS) { waiter.await() }
+                    ?: throw IllegalStateException("Timed out downloading part ${part.index + 1} of $name")
+            }
+        } finally {
+            downloadWaiters.remove(fileId)
+            downloadFileIds.remove(fileId)
+        }
+
+        val finished = sendAs<TdApi.File>("GetFile", "fileId" to fileId)
+        val localPath = Td.getObject(finished, "local")?.let { Td.getString(it, "path") }.orEmpty()
+        val target = File(work, "part_%04d.bin".format(part.index))
+        val source = File(localPath)
+        check(source.isFile) { "Downloaded file is missing for part ${part.index + 1}" }
+        source.copyTo(target, overwrite = true)
+        check(part.sha256.isBlank() || sha256(target).equals(part.sha256, ignoreCase = true)) {
+            "Part ${part.index + 1} of $name failed its checksum"
+        }
+        emitProgress(transferId, name, TransferDirection.DOWNLOAD, (part.index + 1).toLong(), manifest.parts.size.toLong())
+        return target
+    }
+
+    // ---------------------------------------------------------- delete / rename
+
+    suspend fun deleteFile(entity: DriveFileEntity) {
+        val ids = entity.telegramMessageIds.split(",").mapNotNull { it.trim().toLongOrNull() }.toLongArray()
+        if (ids.isEmpty()) return
+        send(
+            "DeleteMessages",
+            "chatId" to entity.telegramChatId,
+            "messageIds" to ids,
+            "revoke" to true
+        )
+    }
+
+    /** Renames a file by rewriting the header caption (part 0 only). */
+    suspend fun renameFile(entity: DriveFileEntity, newName: String): DriveFileEntity {
+        require(newName.isNotBlank()) { "Name cannot be empty" }
+        val manifest = readManifest(entity) ?: throw IllegalStateException("Storage manifest is missing")
+        val firstId = entity.telegramMessageIds.split(",").firstOrNull()?.trim()?.toLongOrNull()
+            ?: throw IllegalStateException("Stored message ids are unreadable")
+        rewriteHeaderCaption(entity.telegramChatId, firstId, manifest.copy(originalName = newName))
+        return entity.copy(name = newName, updatedAt = System.currentTimeMillis())
+    }
+
+    /**
+     * Cancels a running transfer. The transfer loop notices on its next part and
+     * aborts; any in-flight Telegram download is cancelled too.
+     */
+    suspend fun cancel(transferId: String) {
+        cancelledTransfers[transferId] = true
+        running.remove(transferId)
+        downloadFileIds.forEach { (fileId, id) ->
+            if (id == transferId) {
+                runCatching { send(Td.fn("CancelDownloadFile", "fileId" to fileId, "onlyIfPending" to false)) }
+            }
+        }
+    }
+
+    private suspend fun requireStorageChatId(): Long {
+        val ready = _storageState.value as? StorageState.Ready
+            ?: throw IllegalStateException("No storage channel is selected yet")
+        return ready.chatId
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun transferState(
+        id: String,
+        name: String,
+        direction: String,
+        state: String,
+        bytes: Long,
+        total: Long,
+        fileId: String?,
+        error: String?,
+        sourceUri: String? = null
+    ): TransferEntity {
+        val entity = TransferEntity(
+            id = id,
+            fileName = name,
+            direction = direction,
+            state = state,
+            bytesTransferred = bytes,
+            totalBytes = total,
+            driveFileId = fileId,
+            sourceUri = sourceUri,
+            errorMessage = error,
+            createdAt = System.currentTimeMillis(),
+            updatedAt = System.currentTimeMillis()
+        )
+        _transferUpdates.tryEmit(entity)
+        return entity
+    }
+
+    /** Splits [payload] into part files no larger than [CHUNK_SIZE]. */
+    private fun split(payload: File, workDir: File): List<File> {
+        if (payload.length() <= CHUNK_THRESHOLD) return listOf(payload)
+        val parts = ArrayList<File>()
+        payload.inputStream().use { input ->
+            var index = 0
+            while (true) {
+                val part = File(workDir, "part_%04d.bin".format(index))
+                var written = 0L
+                part.outputStream().use { out ->
+                    val buffer = ByteArray(DEFAULT_BUFFER)
+                    while (written < CHUNK_SIZE) {
+                        val want = minOf(buffer.size.toLong(), CHUNK_SIZE - written).toInt()
+                        val read = input.read(buffer, 0, want)
+                        if (read <= 0) break
+                        out.write(buffer, 0, read)
+                        written += read
+                    }
+                }
+                if (written == 0L) {
+                    part.delete()
+                    break
+                }
+                parts.add(part)
+                index++
+                if (written < CHUNK_SIZE) break
+            }
+        }
+        return parts
+    }
+
+    private fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { stream ->
+            val buffer = ByteArray(DEFAULT_BUFFER)
+            while (true) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().toHex()
+    }
+
+    private fun normalizePhone(raw: String): String {
+        val trimmed = raw.trim()
+        val digits = trimmed.filter { it.isDigit() || it == '+' }
+        return if (digits.startsWith("+")) digits else "+$digits"
+    }
+
+    private fun deviceModel(): String =
+        "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim().ifBlank { "Android" }
+
+    private fun apiId(): Int = BuildConfig.TELEGRAM_API_ID.trim().toIntOrNull() ?: 0
+
+    private fun describe(prefix: String, t: Throwable): String = when (t) {
+        is TdException -> "$prefix: ${t.message} (code ${t.code})"
+        else -> "$prefix: ${t.message ?: t.javaClass.simpleName}"
+    }
+
+    companion object {
+        private const val TAG = "TelegramSession"
+        const val STORAGE_TITLE = "TeleDrive - Aprax Storage"
+        private const val PREF_STORAGE_CHAT_ID = "storage_chat_id"
+        private const val PREF_STORAGE_TITLE = "storage_chat_title"
+        private const val PREF_PHONE = "auth_phone"
+        private const val DEFAULT_BUFFER = 1 shl 20 // 1 MiB
+        private const val DOWNLOAD_TIMEOUT_MS = 30L * 60 * 1000
+
+        /** Files up to this size are a single Telegram message. */
+        private const val CHUNK_THRESHOLD = 1_500L * 1024 * 1024
+        /** Maximum size of one Telegram part; Telegram's hard limit is 2 GB. */
+        private const val CHUNK_SIZE = 1_500L * 1024 * 1024
+    }
+}
+
+/** Error surfaced from TDLib. */
+class TdException(val code: Int, message: String) : Exception(message) {
+    val isFloodWait: Boolean get() = code == 429 || message.startsWith("FLOOD_WAIT_")
+    val floodWaitSeconds: Long
+        get() = message.removePrefix("FLOOD_WAIT_").trim().toLongOrNull() ?: 0L
+    val isUnauthorized: Boolean get() = code == 401
+}
+
+/** Thrown when the user cancels a transfer; mapped to TransferState.CANCELLED. */
+class TransferCancelledException : Exception("Cancelled")
