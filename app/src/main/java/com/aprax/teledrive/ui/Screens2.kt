@@ -21,7 +21,9 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,6 +31,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -187,7 +193,7 @@ fun SettingsRoute(
     busy: Boolean,
     onLogOut: () -> Unit
 ) {
-    var confirmLogout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var confirmLogout by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
             ScreenHeader("Settings", "Account, storage and security")
@@ -258,7 +264,7 @@ fun SettingsRoute(
     }
 
     if (confirmLogout) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { confirmLogout = false },
             title = { Text("Log out of Telegram?") },
             text = { Text("The app will forget this device's session. Uploaded files are not deleted.") },
