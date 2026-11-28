@@ -396,7 +396,7 @@ class TelegramSession(
 
     private suspend fun runUpload(id: String, localFile: File, mimeType: String, encrypt: Boolean) {
         val start = System.currentTimeMillis()
-        emitState(id, TransferState.RUNNING, null, fileName = localFile.name, total = localFile.size, createdAt = start)
+        emitState(id, TransferState.RUNNING, null, fileName = localFile.name, total = localFile.length(), createdAt = start)
         try {
             val work = File(context.cacheDir, "td_upload_$id").apply { mkdirs() }
             val chatId = requireStorageChatId()
@@ -424,7 +424,7 @@ class TelegramSession(
                     fileId = id,
                     originalName = localFile.name,
                     mimeType = mimeType,
-                    originalSize = localFile.size,
+                    originalSize = localFile.length(),
                     sha256 = "",
                     encrypted = encrypt,
                     parts = emptyList(),
@@ -445,7 +445,7 @@ class TelegramSession(
                 fileId = id,
                 originalName = localFile.name,
                 mimeType = mimeType,
-                originalSize = localFile.size,
+                originalSize = localFile.length(),
                 sha256 = if (encrypt) plainSha else sha256(localFile),
                 encrypted = encrypt,
                 parts = manifestParts,
@@ -759,9 +759,11 @@ class TelegramSession(
 }
 
 /** Error surfaced from TDLib. */
-class TdException(val code: Int, message: String) : Exception(message) {
-    val isFloodWait: Boolean get() = message.startsWith("FLOOD_WAIT_")
+class TdException(val code: Int, detail: String) : Exception(detail) {
+    // `Throwable.message` is nullable; keep the non-null cause for the getters.
+    private val reason: String = detail
+    val isFloodWait: Boolean get() = reason.startsWith("FLOOD_WAIT_")
     val floodWaitSeconds: Long
-        get() = if (isFloodWait) message.removePrefix("FLOOD_WAIT_").trim().toLongOrNull() ?: 0L else 0L
+        get() = if (isFloodWait) reason.removePrefix("FLOOD_WAIT_").trim().toLongOrNull() ?: 0L else 0L
     val isUnauthorized: Boolean get() = code == 401
 }
