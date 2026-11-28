@@ -66,6 +66,14 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     val profile by vm.profile.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
+    val credentialsAvailable by vm.credentialsAvailable.collectAsStateWithLifecycle()
+    val credentialSource by vm.credentialSource.collectAsStateWithLifecycle()
+    val apiIdInUse by vm.apiIdInUse.collectAsStateWithLifecycle()
+    val maskedApiHash by vm.maskedApiHash.collectAsStateWithLifecycle()
+    val credentialsError by vm.credentialsError.collectAsStateWithLifecycle()
+
+    // Show the masked values as soon as they are read from the encrypted store.
+    LaunchedEffect(Unit) { vm.refreshCredentials() }
 
     // Surface real errors; never fake a success message.
     LaunchedEffect(message) {
@@ -136,6 +144,11 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     onPassword = vm::submitPassword,
                     onRegister = vm::submitRegistration,
                     onRetry = vm::restart,
+                    onSaveCredentials = { id, hash ->
+                        vm.clearCredentialsError()
+                        vm.saveCredentials(id, hash)
+                    },
+                    credentialsError = credentialsError,
                     onCreateChannel = vm::createStorageChannel,
                     onUseChannel = vm::useExistingChannel,
                     onDownload = vm::download,
@@ -169,7 +182,20 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     encryptUploads = encryptUploads,
                     onEncryptChange = { encryptUploads = it },
                     busy = busy,
-                    onLogOut = vm::logOut
+                    onLogOut = vm::logOut,
+                    credentialsAvailable = credentialsAvailable,
+                    credentialSource = credentialSource,
+                    apiIdInUse = apiIdInUse,
+                    maskedApiHash = maskedApiHash,
+                    credentialsError = credentialsError,
+                    onSaveCredentials = { id, hash ->
+                        vm.clearCredentialsError()
+                        vm.saveCredentials(id, hash)
+                    },
+                    onClearCredentials = {
+                        vm.clearCredentialsError()
+                        vm.clearCredentials()
+                    }
                 )
             }
         }
