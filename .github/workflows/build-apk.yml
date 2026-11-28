@@ -53,35 +53,10 @@ jobs:
       # not a user login token. When the secrets are absent the build still succeeds
       # and the app reports "credentials missing" at runtime.
       - name: Build debug APK
-        id: build
-        continue-on-error: true
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-        run: gradle --no-daemon --stacktrace assembleDebug > gradle-build.log 2>&1
-
-      # Temporary while the credential feature is being stabilised: Actions logs need
-      # sign-in, so on failure the tail is committed to the repo to be readable.
-      # No pipe is used above, so Gradle's exit code reaches `steps.build.outcome`.
-      - name: Publish compile errors on failure
-        if: steps.build.outcome == 'failure'
-        run: |
-          {
-            echo "# CI build failure"
-            echo
-            echo '```'
-            grep -E "^e: |FAILED|BUILD FAILED|error:|Unresolved" gradle-build.log | head -n 80
-            echo '```'
-          } > CI_DIAGNOSTICS.md || true
-          git config user.name "teledrive-bot"
-          git config user.email "bot@users.noreply.github.com"
-          git add CI_DIAGNOSTICS.md
-          git commit -m "CI diagnostics: compile errors" || true
-          git push || true
-
-      - name: Fail if the build failed
-        if: steps.build.outcome == 'failure'
-        run: exit 1
+        run: gradle --no-daemon --stacktrace assembleDebug
 
       - name: Verify APK
         run: |
