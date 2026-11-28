@@ -49,6 +49,7 @@ import com.aprax.teledrive.data.telegram.AuthState
 import com.aprax.teledrive.data.telegram.ConnectionState
 import com.aprax.teledrive.data.telegram.StorageState
 import com.aprax.teledrive.data.telegram.TelegramSession
+import com.aprax.teledrive.security.TelegramCredentials
 import com.aprax.teledrive.ui.theme.extended
 
 @Composable
@@ -191,9 +192,20 @@ fun SettingsRoute(
     encryptUploads: Boolean,
     onEncryptChange: (Boolean) -> Unit,
     busy: Boolean,
-    onLogOut: () -> Unit
+    onLogOut: () -> Unit,
+    credentialsAvailable: Boolean,
+    credentialSource: TelegramCredentials.Resolved.Source,
+    apiIdInUse: Int,
+    maskedApiHash: String,
+    credentialsError: String?,
+    onSaveCredentials: (String, String) -> Unit,
+    onClearCredentials: () -> Unit
 ) {
     var confirmLogout by remember { mutableStateOf(false) }
+    // Re-evaluated when credentials appear/disappear, so saving a pair swaps the
+    // form out for the summary without a manual refresh.
+    var editingCredentials by remember(credentialsAvailable) { mutableStateOf(!credentialsAvailable) }
+    var confirmClearCredentials by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
             ScreenHeader("Settings", "Account, storage and security")
@@ -245,6 +257,56 @@ fun SettingsRoute(
         }
         item {
             AppCard {
+                SectionTitle("Telegram API credentials")
+                Spacer(Modifier.height(6.dp))
+                if (credentialsAvailable && !editingCredentials) {
+                    InfoRow("API ID", if (apiIdInUse > 0) apiIdInUse.toString() else "—")
+                    InfoRow("API hash", maskedApiHash)
+                    InfoRow(
+                        "Source",
+                        if (credentialSource == TelegramCredentials.Resolved.Source.DEVICE) {
+                            "Set on this device"
+                        } else {
+                            "Built into the app"
+                        }
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Stored encrypted on this device with the Android Keystore. " +
+                            "Never uploaded anywhere except to Telegram.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        CredentialsEditToggle(editing = false, onToggle = { editingCredentials = true })
+                        Spacer(Modifier.width(4.dp))
+                        if (credentialSource == TelegramCredentials.Resolved.Source.DEVICE) {
+                            TextButton(onClick = { confirmClearCredentials = true }, enabled = !busy) {
+                                Text("Remove", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                } else {
+                    CredentialsForm(
+                        busy = busy,
+                        initialApiId = if (apiIdInUse > 0) apiIdInUse.toString() else "",
+                        errorMessage = credentialsError,
+                        onSave = { id, hash ->
+                            onSaveCredentials(id, hash)
+                            editingCredentials = false
+                        }
+                    )
+                    if (credentialsAvailable) {
+                        Spacer(Modifier.height(2.dp))
+                        CredentialsEditToggle(editing = true, onToggle = { editingCredentials = false })
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        item {
+            AppCard {
                 SectionTitle("Session")
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -273,6 +335,29 @@ fun SettingsRoute(
             },
             dismissButton = {
                 TextButton(onClick = { confirmLogout = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (confirmClearCredentials) {
+        AlertDialog(
+            onDismissRequest = { confirmClearCredentials = false },
+            title = { Text("Remove the saved API credentials?") },
+            text = {
+                Text(
+                    "They will be deleted from this device. If the app was built with its own " +
+                        "credentials those become active again; otherwise you will be asked to " +
+                        "enter a pair before signing in."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearCredentials = false
+                    onClearCredentials()
+                }) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearCredentials = false }) { Text("Cancel") }
             }
         )
     }
