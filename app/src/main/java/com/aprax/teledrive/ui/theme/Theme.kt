@@ -1,132 +1,79 @@
-package com.aprax.teledrive.ui.theme
+name: Build TeleDrive APK and publish Latest Release
 
-import android.app.Activity
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
 
-/**
- * Additional semantic colors that Material 3 does not define (success/warning),
- * plus the exact neutral surface steps used across the app.
- */
-data class ExtendedColors(
-    val success: Color,
-    val successContainer: Color,
-    val onSuccessContainer: Color,
-    val warning: Color,
-    val warningContainer: Color,
-    val onWarningContainer: Color,
-    val cardBorder: Color,
-    val divider: Color
-)
+permissions:
+  contents: write
 
-val LocalExtendedColors = staticCompositionLocalOf {
-    ExtendedColors(
-        success = SuccessGreen,
-        successContainer = SuccessContainer,
-        onSuccessContainer = Color(0xFF14532D),
-        warning = WarningAmber,
-        warningContainer = WarningContainer,
-        onWarningContainer = Color(0xFF78350F),
-        cardBorder = OutlineVariant,
-        divider = OutlineVariant
-    )
-}
+concurrency:
+  group: teledrive-release
+  cancel-in-progress: false
 
-/**
- * The single, permanent color scheme for TeleDrive - Aprax.
- *
- * It is a Light scheme by design. There is deliberately no dark variant and the
- * theme never consults [isSystemInDarkTheme], so enabling Android system dark
- * mode has no effect on the app.
- */
-private val LightColors = lightColorScheme(
-    primary = TeledriveBlue,
-    onPrimary = Color.White,
-    primaryContainer = TeledriveBlueContainer,
-    onPrimaryContainer = TeledriveOnBlueContainer,
-    secondary = TeledriveIndigo,
-    onSecondary = Color.White,
-    secondaryContainer = TeledriveIndigoContainer,
-    onSecondaryContainer = TeledriveOnIndigoContainer,
-    tertiary = TeledriveTeal,
-    onTertiary = Color.White,
-    tertiaryContainer = TeledriveTealContainer,
-    onTertiaryContainer = TeledriveOnTealContainer,
-    background = Background,
-    onBackground = OnSurface,
-    surface = Surface,
-    onSurface = OnSurface,
-    surfaceVariant = SurfaceContainer,
-    onSurfaceVariant = OnSurfaceVariant,
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = SurfaceDim,
-    surfaceContainer = SurfaceContainer,
-    surfaceContainerHigh = SurfaceContainerHigh,
-    surfaceContainerHighest = SurfaceContainerHigh,
-    surfaceTint = TeledriveBlue,
-    inverseSurface = OnSurface,
-    inverseOnSurface = Color(0xFFF8FAFC),
-    inversePrimary = TeledriveBlueContainer,
-    outline = Outline,
-    outlineVariant = OutlineVariant,
-    error = ErrorRed,
-    onError = Color.White,
-    errorContainer = ErrorContainer,
-    onErrorContainer = OnErrorContainer,
-    scrim = Color(0xFF000000)
-)
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-/**
- * Applies the TeleDrive - Aprax Material 3 light theme and configures the
- * system bars for a light background (dark icons). Intentionally ignores system
- * dark mode.
- */
-@Composable
-fun TeleDriveTheme(
-    // Accepted for API familiarity but ignored on purpose — the app is always light.
-    @Suppress("UNUSED_PARAMETER") darkTheme: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    val extended = ExtendedColors(
-        success = SuccessGreen,
-        successContainer = SuccessContainer,
-        onSuccessContainer = Color(0xFF14532D),
-        warning = WarningAmber,
-        warningContainer = WarningContainer,
-        onWarningContainer = Color(0xFF78350F),
-        cardBorder = OutlineVariant,
-        divider = OutlineVariant
-    )
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
-            // Force light system-bar appearance regardless of the OS setting.
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = true
-            controller.isAppearanceLightNavigationBars = true
-        }
-    }
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
 
-    CompositionLocalProvider(LocalExtendedColors provides extended) {
-        MaterialTheme(
-            colorScheme = LightColors,
-            typography = TeleDriveTypography,
-            shapes = TeleDriveShapes,
-            content = content
-        )
-    }
-}
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
 
-/** Convenience accessor: `MaterialTheme.extended.success`. */
-val MaterialTheme.extended: ExtendedColors
-    @Composable
-    get() = LocalExtendedColors.current
+      - name: Accept Android licenses and install SDK packages
+        run: |
+          set +e
+          SDKMGR="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMGR" ]; then
+            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          echo "sdkmanager: ${SDKMGR:-not found}"
+          yes | "$SDKMGR" --licenses || true
+          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          exit 0
+
+      - name: Build debug APK
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          gradle --version
+          gradle wrapper --gradle-version 8.9
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Verify APK
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK to GitHub Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
+          body: |
+            Automated Android debug build.
+
+            Commit: ${{ github.sha }}
+
+            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
+            private storage channel and encrypted chunked transfers are implemented.
+            Sign in from the app's Home screen to use them.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+          generate_release_notes: true

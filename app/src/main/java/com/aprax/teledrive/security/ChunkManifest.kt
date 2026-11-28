@@ -1,96 +1,79 @@
-package com.aprax.teledrive.security
+name: Build TeleDrive APK and publish Latest Release
 
-import org.json.JSONArray
-import org.json.JSONObject
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
 
-/**
- * Manifest describing how a logical file is stored inside the Telegram channel.
- *
- * A small file is a single Telegram document. A large file is split into ordered
- * parts ([parts]); each part is a Telegram document whose caption is this same
- * manifest JSON, so the whole set can be reconstructed from any one part.
- *
- * When [encrypted] is true the ordered part bytes form a stream produced by
- * [FileEncryptor] (AES-256-GCM, per-block), and the stored [originalSize] /
- * [sha256] refer to the *plaintext*, so the manifest is the source of truth for
- * verification after decryption.
- */
-data class ChunkManifest(
-    val version: Int = CURRENT_VERSION,
-    val fileId: String,
-    val originalName: String,
-    val mimeType: String,
-    val originalSize: Long,
-    /** SHA-256 of the plaintext file, hex encoded. */
-    val sha256: String,
-    val encrypted: Boolean,
-    val parts: List<Part>,
-    val createdAtEpochMs: Long
-) {
-    data class Part(
-        val index: Int,
-        val messageId: Long,
-        val size: Long,
-        val sha256: String
-    )
+permissions:
+  contents: write
 
-    val chunkCount: Int get() = parts.size
+concurrency:
+  group: teledrive-release
+  cancel-in-progress: false
 
-    fun toJson(): String {
-        val root = JSONObject()
-        root.put("v", version)
-        root.put("id", fileId)
-        root.put("name", originalName)
-        root.put("mime", mimeType)
-        root.put("size", originalSize)
-        root.put("sha256", sha256)
-        root.put("enc", encrypted)
-        root.put("created", createdAtEpochMs)
-        val arr = JSONArray()
-        parts.forEach { p ->
-            val o = JSONObject()
-            o.put("i", p.index)
-            o.put("m", p.messageId)
-            o.put("s", p.size)
-            o.put("h", p.sha256)
-            arr.put(o)
-        }
-        root.put("parts", arr)
-        return root.toString()
-    }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    companion object {
-        const val CURRENT_VERSION = 1
-        private const val PREFIX = "TDRV1:"
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-        /** Wraps the manifest JSON with a marker so captions are recognisable. */
-        fun encodeCaption(manifest: ChunkManifest): String = PREFIX + manifest.toJson()
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
 
-        /** Parses a caption produced by [encodeCaption]; returns null if not ours. */
-        fun parseCaption(caption: String?): ChunkManifest? {
-            if (caption == null || !caption.startsWith(PREFIX)) return null
-            return runCatching { fromJson(caption.substring(PREFIX.length)) }.getOrNull()
-        }
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
 
-        fun fromJson(json: String): ChunkManifest {
-            val root = JSONObject(json)
-            val arr = root.getJSONArray("parts")
-            val parts = ArrayList<Part>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                parts.add(Part(o.getInt("i"), o.getLong("m"), o.getLong("s"), o.optString("h", "")))
-            }
-            return ChunkManifest(
-                version = root.optInt("v", CURRENT_VERSION),
-                fileId = root.getString("id"),
-                originalName = root.getString("name"),
-                mimeType = root.optString("mime", "application/octet-stream"),
-                originalSize = root.getLong("size"),
-                sha256 = root.optString("sha256", ""),
-                encrypted = root.optBoolean("enc", false),
-                parts = parts,
-                createdAtEpochMs = root.optLong("created", 0L)
-            )
-        }
-    }
-}
+      - name: Accept Android licenses and install SDK packages
+        run: |
+          set +e
+          SDKMGR="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMGR" ]; then
+            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          echo "sdkmanager: ${SDKMGR:-not found}"
+          yes | "$SDKMGR" --licenses || true
+          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          exit 0
+
+      - name: Build debug APK
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          gradle --version
+          gradle wrapper --gradle-version 8.9
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Verify APK
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK to GitHub Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
+          body: |
+            Automated Android debug build.
+
+            Commit: ${{ github.sha }}
+
+            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
+            private storage channel and encrypted chunked transfers are implemented.
+            Sign in from the app's Home screen to use them.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+          generate_release_notes: true

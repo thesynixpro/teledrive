@@ -1,68 +1,79 @@
-plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("kotlin-kapt")
-}
+name: Build TeleDrive APK and publish Latest Release
 
-android {
-    namespace = "com.aprax.teledrive"
-    compileSdk = 35
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
 
-    defaultConfig {
-        applicationId = "com.aprax.teledrive"
-        minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+permissions:
+  contents: write
 
-        val apiId = (project.findProperty("TELEGRAM_API_ID") as String?)
-            ?: System.getenv("TELEGRAM_API_ID") ?: ""
-        val apiHash = (project.findProperty("TELEGRAM_API_HASH") as String?)
-            ?: System.getenv("TELEGRAM_API_HASH") ?: ""
-        buildConfigField("String", "TELEGRAM_API_ID", "\"$apiId\"")
-        buildConfigField("String", "TELEGRAM_API_HASH", "\"$apiHash\"")
-    }
+concurrency:
+  group: teledrive-release
+  cancel-in-progress: false
 
-    buildFeatures {
-        compose = true
-        buildConfig = true
-    }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions { jvmTarget = "17" }
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-    packaging {
-        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
-    }
-}
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
 
-dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.navigation:navigation-compose:2.8.5")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
 
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    kapt("androidx.room:room-compiler:2.6.1")
+      - name: Accept Android licenses and install SDK packages
+        run: |
+          set +e
+          SDKMGR="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMGR" ]; then
+            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          echo "sdkmanager: ${SDKMGR:-not found}"
+          yes | "$SDKMGR" --licenses || true
+          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          exit 0
 
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
-    implementation("androidx.work:work-runtime-ktx:2.10.0")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+      - name: Build debug APK
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          gradle --version
+          gradle wrapper --gradle-version 8.9
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
 
-    // Prebuilt Android TDLib package. Integration is the next development phase.
-    implementation("io.github.tdlib-android:core:0.1.1")
-    implementation("io.github.tdlib-android:ktx:0.1.1")
+      - name: Verify APK
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
-    debugImplementation("androidx.compose.ui:ui-tooling")
-}
+      - name: Publish APK to GitHub Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
+          body: |
+            Automated Android debug build.
+
+            Commit: ${{ github.sha }}
+
+            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
+            private storage channel and encrypted chunked transfers are implemented.
+            Sign in from the app's Home screen to use them.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+          generate_release_notes: true

@@ -1,55 +1,79 @@
-# TeleDrive - Aprax
+name: Build TeleDrive APK and publish Latest Release
 
-Native Android cloud-drive client foundation using Kotlin, Jetpack Compose, Material 3 and Telegram TDLib.
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
 
-## Current project status
+permissions:
+  contents: write
 
-This repository is the first buildable foundation: Compose dashboard/navigation, local file selection, transfer UI, Room metadata schema, encrypted-key foundation, TDLib dependency, and GitHub Actions APK publishing workflow.
+concurrency:
+  group: teledrive-release
+  cancel-in-progress: false
 
-**Telegram account login and channel upload are not yet implemented end-to-end.** Do not treat the current UI as connected cloud storage. The next implementation phase must wire TDLib authorization updates, obtain `api_id`/`api_hash`, create/select the private storage channel, then implement uploads/downloads and recovery tests.
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-## Requirements
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-- Android Studio or GitHub Actions
-- JDK 17
-- Telegram API credentials from https://my.telegram.org
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
 
-## Configure Telegram credentials
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
 
-For local builds, add these to `local.properties` (never commit this file):
+      - name: Accept Android licenses and install SDK packages
+        run: |
+          set +e
+          SDKMGR="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMGR" ]; then
+            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          echo "sdkmanager: ${SDKMGR:-not found}"
+          yes | "$SDKMGR" --licenses || true
+          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          exit 0
 
-```properties
-TELEGRAM_API_ID=123456
-TELEGRAM_API_HASH=your_api_hash
-```
+      - name: Build debug APK
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          gradle --version
+          gradle wrapper --gradle-version 8.9
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
 
-GitHub Actions reads repository secrets:
-- `TELEGRAM_API_ID`
-- `TELEGRAM_API_HASH`
+      - name: Verify APK
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
-The values are exposed through `BuildConfig`. They are application identifiers, not user login tokens. Never store OTPs, passwords or Telegram session files in GitHub.
+      - name: Publish APK to GitHub Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
+          body: |
+            Automated Android debug build.
 
-## Build
+            Commit: ${{ github.sha }}
 
-```bash
-./gradlew assembleDebug
-```
-
-The APK is at `app/build/outputs/apk/debug/app-debug.apk`.
-
-## GitHub release automation
-
-Push to `main` or run the workflow manually. It builds and validates the debug APK, then creates a GitHub Release with the APK attached. The first successful workflow run creates the first release.
-
-## Storage design
-
-- Private Telegram channel: intended remote storage destination.
-- TDLib: official Telegram client library; the app must use supported TDLib APIs and respect Telegram upload limits/rate limits.
-- Chunking: application-level split/reassembly may be used for large files, but it does not bypass Telegram restrictions or guarantee unlimited storage.
-- Room: local file/folder index and transfer state.
-- Android Keystore: protect local encryption keys.
-- Client-side AES-GCM: planned for file content encryption before upload.
-
-## Important
-
-This app is not affiliated with Telegram. Telegram API credentials and the user's Telegram session must be handled securely. The app must not upload private files without explicit user action.
+            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
+            private storage channel and encrypted chunked transfers are implemented.
+            Sign in from the app's Home screen to use them.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+          generate_release_notes: true

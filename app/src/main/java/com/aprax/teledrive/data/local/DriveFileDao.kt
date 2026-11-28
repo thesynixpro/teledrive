@@ -1,44 +1,79 @@
-package com.aprax.teledrive.data.local
+name: Build TeleDrive APK and publish Latest Release
 
-import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
-import androidx.room.Query
-import kotlinx.coroutines.flow.Flow
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
 
-@Dao
-interface DriveFileDao {
+permissions:
+  contents: write
 
-    @Query("SELECT * FROM drive_files WHERE parentFolderId IS NULL ORDER BY updatedAt DESC")
-    fun observeRootFiles(): Flow<List<DriveFileEntity>>
+concurrency:
+  group: teledrive-release
+  cancel-in-progress: false
 
-    @Query("SELECT * FROM drive_files ORDER BY updatedAt DESC")
-    fun observeAll(): Flow<List<DriveFileEntity>>
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    @Query("SELECT * FROM drive_files WHERE name LIKE '%' || :query || '%' ORDER BY updatedAt DESC")
-    fun search(query: String): Flow<List<DriveFileEntity>>
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-    @Query("SELECT * FROM drive_files WHERE id = :id LIMIT 1")
-    suspend fun findById(id: String): DriveFileEntity?
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
 
-    @Query("SELECT * FROM drive_files WHERE parentFolderId = :parentId ORDER BY updatedAt DESC")
-    fun observeChildren(parentId: String): Flow<List<DriveFileEntity>>
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
 
-    @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM drive_files")
-    fun observeTotalSize(): Flow<Long>
+      - name: Accept Android licenses and install SDK packages
+        run: |
+          set +e
+          SDKMGR="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMGR" ]; then
+            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          echo "sdkmanager: ${SDKMGR:-not found}"
+          yes | "$SDKMGR" --licenses || true
+          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          exit 0
 
-    @Query("SELECT COUNT(*) FROM drive_files")
-    fun observeCount(): Flow<Int>
+      - name: Build debug APK
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          gradle --version
+          gradle wrapper --gradle-version 8.9
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
 
-    @Query("SELECT * FROM drive_files ORDER BY updatedAt DESC LIMIT :limit")
-    fun observeRecent(limit: Int): Flow<List<DriveFileEntity>>
+      - name: Verify APK
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(file: DriveFileEntity)
+      - name: Publish APK to GitHub Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
+          body: |
+            Automated Android debug build.
 
-    @Query("UPDATE drive_files SET name = :name, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun rename(id: String, name: String, updatedAt: Long)
+            Commit: ${{ github.sha }}
 
-    @Query("DELETE FROM drive_files WHERE id = :id")
-    suspend fun deleteById(id: String)
-}
+            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
+            private storage channel and encrypted chunked transfers are implemented.
+            Sign in from the app's Home screen to use them.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+          generate_release_notes: true

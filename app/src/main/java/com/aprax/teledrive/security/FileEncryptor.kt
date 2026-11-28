@@ -1,113 +1,79 @@
-package com.aprax.teledrive.security
+name: Build TeleDrive APK and publish Latest Release
 
-import java.io.File
-import java.io.RandomAccessFile
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
 
-/**
- * On-disk container format used when a file is marked for encryption.
- *
- * Layout:
- * ```
- * magic(4) "TDRW" | version(1) | blockSize(4) | blockCount(4)
- * blockIndex[blockCount] of long offsets (data block positions)
- * ... encrypted blocks ...
- * ```
- *
- * The plaintext file is read in [DEFAULT_BLOCK] sized blocks. Each block is
- * encrypted independently with AES-256-GCM under the install data key and stored
- * back to back after a small random-access index. Storing a byte offset per block
- * lets the downloader reconstruct the plaintext with sequential reads and no
- * whole-file buffering.
- */
-class FileEncryptor(private val crypto: CryptoManager, private val key: javax.crypto.SecretKey) {
+permissions:
+  contents: write
 
-    /** Encrypts [input] into [output]. Returns the SHA-256 of the plaintext bytes. */
-    fun encrypt(input: File, output: File, blockSize: Int = DEFAULT_BLOCK): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val blocks = mutableListOf<ByteArray>()
-        var total = 0L
-        input.inputStream().use { stream ->
-            val buffer = ByteArray(blockSize)
-            while (true) {
-                val read = stream.read(buffer)
-                if (read <= 0) break
-                val chunk = if (read == buffer.size) buffer.copyOf() else buffer.copyOf(read)
-                digest.update(chunk)
-                blocks.add(crypto.encryptWithDataKey(key, chunk))
-                total += read
-            }
-        }
+concurrency:
+  group: teledrive-release
+  cancel-in-progress: false
 
-        RandomAccessFile(output, "rw").use { raf ->
-            raf.setLength(0)
-            raf.write(MAGIC)
-            raf.writeByte(VERSION.toInt())
-            raf.writeInt(blockSize)
-            raf.writeInt(blocks.size)
-            // Reserve space for offsets, then fill once we know positions.
-            val offsetTableStart = raf.filePointer
-            repeat(blocks.size) { raf.writeLong(0L) }
-            val offsets = LongArray(blocks.size)
-            blocks.forEachIndexed { index, block ->
-                offsets[index] = raf.filePointer
-                raf.write(block)
-            }
-            raf.seek(offsetTableStart)
-            offsets.forEach { raf.writeLong(it) }
-        }
-        return digest.digest().toHex()
-    }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    /**
-     * Decrypts [input] (produced by [encrypt]) into [output], verifying the
-     * plaintext SHA-256 against [expectedSha256] when it is not blank.
-     */
-    fun decrypt(input: File, output: File, expectedSha256: String = "") {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        RandomAccessFile(input, "r").use { raf ->
-            val magic = ByteArray(4).also { raf.readFully(it) }
-            require(magic.contentEquals(MAGIC)) { "Not a TeleDrive encrypted container" }
-            val version = raf.readByte().toInt()
-            require(version == VERSION) { "Unsupported container version $version" }
-            raf.readInt() // blockSize (informational)
-            val blockCount = raf.readInt()
-            require(blockCount >= 0 && blockCount < MAX_BLOCKS) { "Corrupt container" }
-            val offsets = LongArray(blockCount) { raf.readLong() }
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-            output.outputStream().use { out ->
-                for (i in 0 until blockCount) {
-                    raf.seek(offsets[i])
-                    val next = if (i + 1 < blockCount) offsets[i + 1] else raf.length()
-                    val size = (next - offsets[i]).toInt()
-                    val payload = ByteArray(size)
-                    raf.readFully(payload)
-                    val plain = crypto.decryptWithDataKey(key, payload)
-                        ?: error("Failed to decrypt block $i — key may have changed or data is corrupt")
-                    digest.update(plain)
-                    out.write(plain)
-                }
-            }
-        }
-        if (expectedSha256.isNotBlank()) {
-            val actual = digest.digest().toHex()
-            check(actual.equals(expectedSha256, ignoreCase = true)) {
-                "Checksum mismatch: expected $expectedSha256 but got $actual"
-            }
-        }
-    }
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
 
-    companion object {
-        private val MAGIC = byteArrayOf('T'.code.toByte(), 'D'.code.toByte(), 'R'.code.toByte(), 'W'.code.toByte())
-        private const val VERSION = 1
-        private const val DEFAULT_BLOCK = 1 shl 20 // 1 MiB
-        private const val MAX_BLOCKS = 1 shl 24 // 16 M blocks ≈ 16 TiB @1MiB blocks
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
 
-        fun ByteArray.toHex(): String {
-            val sb = StringBuilder(size * 2)
-            forEach { b -> sb.append(CHAR[(b.toInt() shr 4) and 0x0F]).append(CHAR[b.toInt() and 0x0F]) }
-            return sb.toString()
-        }
+      - name: Accept Android licenses and install SDK packages
+        run: |
+          set +e
+          SDKMGR="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMGR" ]; then
+            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          echo "sdkmanager: ${SDKMGR:-not found}"
+          yes | "$SDKMGR" --licenses || true
+          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          exit 0
 
-        private val CHAR = "0123456789abcdef".toCharArray()
-    }
-}
+      - name: Build debug APK
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          gradle --version
+          gradle wrapper --gradle-version 8.9
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Verify APK
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK to GitHub Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
+          body: |
+            Automated Android debug build.
+
+            Commit: ${{ github.sha }}
+
+            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
+            private storage channel and encrypted chunked transfers are implemented.
+            Sign in from the app's Home screen to use them.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+          generate_release_notes: true

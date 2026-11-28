@@ -71,7 +71,9 @@ jobs:
 
             Commit: ${{ github.sha }}
 
-            Note: This is an early development build. Telegram account login and cloud transfer integration are not yet complete.
+            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
+            private storage channel and encrypted chunked transfers are implemented.
+            Sign in from the app's Home screen to use them.
           files: app/build/outputs/apk/debug/app-debug.apk
           make_latest: true
           generate_release_notes: true
