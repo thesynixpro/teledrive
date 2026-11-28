@@ -55,7 +55,8 @@ class TelegramCredentials(
     /** The stored API id, or 0 when nothing is saved or the value is unreadable. */
     fun deviceApiId(): Int {
         val raw = readPref(PREF_API_ID) ?: return 0
-        return raw.trim().toIntOrNull() ?: 0
+        // readPref returns bytes; ByteArray has no trim(), so decode first.
+        return String(raw, Charsets.UTF_8).trim().toIntOrNull() ?: 0
     }
 
     /**
