@@ -38,6 +38,8 @@ class DriveRepository(
     val connection = session.connection
     val profile = session.profile
     val progress = session.progress
+    val credentialsAvailable = session.credentialsAvailable
+    val credentialSource = session.credentialSource
 
     val files: Flow<List<DriveFileEntity>> = fileDao.observeAll()
     val recentFiles: Flow<List<DriveFileEntity>> = fileDao.observeRecent(20)
@@ -69,6 +71,23 @@ class DriveRepository(
 
     /** Tears down and rebuilds the TDLib client (used by the "Try again" action). */
     suspend fun restart() = session.restart()
+
+    /**
+     * Stores a user-supplied API id/hash pair and restarts TDLib so it takes effect.
+     *
+     * @throws IllegalArgumentException when the values are malformed.
+     */
+    suspend fun saveCredentials(apiId: String, apiHash: String) =
+        session.saveCredentials(apiId, apiHash)
+
+    /** Forgets the device pair and falls back to the build-time default. */
+    suspend fun clearCredentials() = session.clearCredentials()
+
+    /** Masked api_hash for display, e.g. `abcd…1234`. */
+    fun maskedApiHash(): String = session.maskedApiHash()
+
+    /** API id currently in effect, or 0 when none is configured. */
+    fun effectiveApiId(): Int = session.effectiveApiId()
 
     // ---------------------------------------------------------------- storage
 
