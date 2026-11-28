@@ -1,79 +1,216 @@
-name: Build TeleDrive APK and publish Latest Release
+package com.aprax.teledrive.ui
 
-on:
-  push:
-    branches: [ "main" ]
-  workflow_dispatch:
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.aprax.teledrive.data.DriveRepository
+import com.aprax.teledrive.data.local.DriveFileEntity
+import com.aprax.teledrive.data.local.TeleDriveDatabase
+import com.aprax.teledrive.data.local.TransferEntity
+import com.aprax.teledrive.data.telegram.AuthState
+import com.aprax.teledrive.data.telegram.ConnectionState
+import com.aprax.teledrive.data.telegram.StorageState
+import com.aprax.teledrive.data.telegram.TelegramSession
+import com.aprax.teledrive.data.telegram.TransferProgress
+import com.aprax.teledrive.security.CryptoManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
-permissions:
-  contents: write
+/**
+ * Holds the live Telegram session state and drives every user action.
+ *
+ * All state shown in the UI comes from here; there are no hardcoded "connected"
+ * values. Errors raised by TDLib are surfaced through [message] instead of being
+ * swallowed.
+ */
+class DriveViewModel(application: Application) : AndroidViewModel(application) {
 
-concurrency:
-  group: teledrive-release
-  cancel-in-progress: false
+    private val database = TeleDriveDatabase.get(application)
+    private val session = TelegramSession(application.applicationContext, CryptoManager())
+    private val repository = DriveRepository(
+        context = application.applicationContext,
+        session = session,
+        fileDao = database.driveFileDao(),
+        transferDao = database.transferDao()
+    )
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+    val authState: StateFlow<AuthState> = repository.authState
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AuthState.Initializing)
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+    val storageState: StateFlow<StorageState> = repository.storageState
+        .stateIn(viewModelScope, SharingStarted.Eagerly, StorageState.Unknown)
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+    val connection: StateFlow<ConnectionState> = repository.connection
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ConnectionState("Starting", false))
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+    val profile: StateFlow<TelegramSession.Profile?> = repository.profile
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-      - name: Accept Android licenses and install SDK packages
-        run: |
-          set +e
-          SDKMGR="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMGR" ]; then
-            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
-          fi
-          echo "sdkmanager: ${SDKMGR:-not found}"
-          yes | "$SDKMGR" --licenses || true
-          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          exit 0
+    val files = repository.files
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-      - name: Build debug APK
-        env:
-          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-        run: |
-          gradle --version
-          gradle wrapper --gradle-version 8.9
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+    val recentFiles = repository.recentFiles
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-      - name: Verify APK
-        run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+    val transfers = repository.transfers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-      - name: Publish APK to GitHub Latest Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
-          body: |
-            Automated Android debug build.
+    val totalSize = repository.totalSize
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
-            Commit: ${{ github.sha }}
+    val fileCount = repository.fileCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
-            private storage channel and encrypted chunked transfers are implemented.
-            Sign in from the app's Home screen to use them.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          make_latest: true
-          generate_release_notes: true
+    val progress: StateFlow<TransferProgress?> = repository.progress
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Transient user-facing message (validation errors, TDLib failures). */
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    /** True while a request is in flight, so buttons can show a spinner. */
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    fun clearMessage() { _message.value = null }
+
+    // ------------------------------------------------------------------- auth
+
+    fun submitPhoneNumber(phone: String) = action("Could not send the login code") {
+        repository.submitPhoneNumber(phone)
+    }
+
+    fun submitCode(code: String) = action("The login code was rejected") {
+        repository.submitCode(code)
+    }
+
+    fun submitPassword(password: String) = action("The password was rejected") {
+        repository.submitPassword(password)
+    }
+
+    fun submitRegistration(first: String, last: String) = action("Registration failed") {
+        repository.submitRegistration(first, last)
+    }
+
+    fun logOut() = action("Logout failed") { repository.logOut() }
+
+    /**
+     * Rebuilds the TDLib client from scratch after an unrecoverable error.
+     *
+     * TDLib re-emits the current authorization state on its own, so a stuck
+     * error normally clears itself; this gives the user a manual escape hatch.
+     */
+    fun restart() = action("Could not restart the Telegram session") {
+        repository.restart()
+    }
+
+    // ---------------------------------------------------------------- storage
+
+    fun createStorageChannel() = action("Could not create the storage channel") {
+        repository.createStorageChannel()
+    }
+
+    fun useExistingChannel(chatId: Long) = action("Could not open that channel") {
+        repository.useExistingChannel(chatId)
+    }
+
+    // --------------------------------------------------------------- transfers
+
+    fun upload(uri: Uri, encrypt: Boolean) {
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                repository.uploadDocument(uri, encrypt) { /* persisted by repository */ }
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Upload failed"
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun download(entity: DriveFileEntity) {
+        viewModelScope.launch {
+            try {
+                repository.downloadFile(entity) { }
+                _message.value = "Downloaded ${entity.name}"
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Download failed"
+            }
+        }
+    }
+
+    fun delete(entity: DriveFileEntity) {
+        viewModelScope.launch {
+            try {
+                repository.deleteFile(entity)
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Delete failed"
+            }
+        }
+    }
+
+    fun rename(entity: DriveFileEntity, newName: String) {
+        viewModelScope.launch {
+            try {
+                repository.renameFile(entity, newName)
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Rename failed"
+            }
+        }
+    }
+
+    fun cancelTransfer(transfer: TransferEntity) {
+        viewModelScope.launch {
+            try {
+                repository.cancelTransfer(transfer.id)
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Cancel failed"
+            }
+        }
+    }
+
+    fun retryTransfer(transfer: TransferEntity) {
+        viewModelScope.launch {
+            try {
+                repository.retryTransfer(transfer) { }
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Retry failed"
+            }
+        }
+    }
+
+    fun clearFinishedTransfers() {
+        viewModelScope.launch { repository.clearFinishedTransfers() }
+    }
+
+    /**
+     * Runs [block] with busy/message bookkeeping.
+     *
+     * The return type is explicitly `Unit`: without it `fun x() = action(...)` would
+     * infer `Job`, and those functions are handed to the UI as plain `() -> Unit`.
+     */
+    private inline fun action(errorPrefix: String, crossinline block: suspend () -> Unit): Unit {
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                block()
+                _message.value = null
+            } catch (t: Throwable) {
+                _message.value = "$errorPrefix: ${t.message ?: t.javaClass.simpleName}"
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        session.stop()
+    }
+}
