@@ -1,79 +1,177 @@
-name: Build TeleDrive APK and publish Latest Release
+package com.aprax.teledrive.ui
 
-on:
-  push:
-    branches: [ "main" ]
-  workflow_dispatch:
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.aprax.teledrive.data.telegram.AuthState
+import com.aprax.teledrive.data.telegram.StorageState
 
-permissions:
-  contents: write
+private enum class Tab(val label: String, val icon: ImageVector) {
+    Home("Home", Icons.Default.Home),
+    Files("Files", Icons.Default.Folder),
+    Transfers("Transfers", Icons.Default.SwapVert),
+    Recent("Recent", Icons.Default.History),
+    Settings("Settings", Icons.Default.Settings)
+}
 
-concurrency:
-  group: teledrive-release
-  cancel-in-progress: false
+@Composable
+fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
+    var selected by remember { mutableStateOf(Tab.Home) }
+    var encryptUploads by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+    val auth by vm.authState.collectAsStateWithLifecycle()
+    val storage by vm.storageState.collectAsStateWithLifecycle()
+    val connection by vm.connection.collectAsStateWithLifecycle()
+    val files by vm.files.collectAsStateWithLifecycle()
+    val recent by vm.recentFiles.collectAsStateWithLifecycle()
+    val transfers by vm.transfers.collectAsStateWithLifecycle()
+    val totalSize by vm.totalSize.collectAsStateWithLifecycle()
+    val fileCount by vm.fileCount.collectAsStateWithLifecycle()
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+    // Surface real errors; never fake a success message.
+    LaunchedEffect(message) {
+        message?.let {
+            snackbar.showSnackbar(it)
+            vm.clearMessage()
+        }
+    }
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+    val uploadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            // Persist read access so a retry after an app restart still resolves the URI.
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            vm.upload(uri, encryptUploads)
+            selected = Tab.Transfers
+        }
+    }
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Accept Android licenses and install SDK packages
-        run: |
-          set +e
-          SDKMGR="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMGR" ]; then
-            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
-          fi
-          echo "sdkmanager: ${SDKMGR:-not found}"
-          yes | "$SDKMGR" --licenses || true
-          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          exit 0
-
-      - name: Build debug APK
-        env:
-          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-        run: |
-          gradle --version
-          gradle wrapper --gradle-version 8.9
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
-
-      - name: Verify APK
-        run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Publish APK to GitHub Latest Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
-          body: |
-            Automated Android debug build.
-
-            Commit: ${{ github.sha }}
-
-            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
-            private storage channel and encrypted chunked transfers are implemented.
-            Sign in from the app's Home screen to use them.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          make_latest: true
-          generate_release_notes: true
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                Tab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = selected == tab,
+                        onClick = { selected = tab },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) }
+                    )
+                }
+            }
+        },
+        floatingActionButton = {
+            val uploadReady = auth is AuthState.Ready && storage is StorageState.Ready
+            if (uploadReady && (selected == Tab.Home || selected == Tab.Files)) {
+                FloatingActionButton(
+                    onClick = { uploadPicker.launch(arrayOf("*/*")) },
+                    containerColor = MaterialTheme.colorScheme.primary
+                ) { Icon(Icons.Default.CloudUpload, contentDescription = "Upload a file") }
+            }
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
+            Spacer(Modifier.height(16.dp))
+            when (selected) {
+                Tab.Home -> HomeRoute(
+                    auth = auth,
+                    storage = storage,
+                    connection = connection,
+                    files = files,
+                    transfers = transfers,
+                    totalSize = totalSize,
+                    fileCount = fileCount,
+                    profileName = profile?.displayName,
+                    busy = busy,
+                    encryptUploads = encryptUploads,
+                    onEncryptChange = { encryptUploads = it },
+                    onPickFile = { uploadPicker.launch(arrayOf("*/*")) },
+                    onBrowseFiles = { selected = Tab.Files },
+                    onPhone = vm::submitPhoneNumber,
+                    onCode = vm::submitCode,
+                    onPassword = vm::submitPassword,
+                    onRegister = vm::submitRegistration,
+                    onRetry = vm::restart,
+                    onCreateChannel = vm::createStorageChannel,
+                    onUseChannel = vm::useExistingChannel,
+                    onDownload = vm::download,
+                    onDelete = vm::delete,
+                    onRename = vm::rename
+                )
+                Tab.Files -> FilesRoute(
+                    auth = auth,
+                    files = files,
+                    busy = busy,
+                    onPickFile = { uploadPicker.launch(arrayOf("*/*")) },
+                    onDownload = vm::download,
+                    onDelete = vm::delete,
+                    onRename = vm::rename
+                )
+                Tab.Transfers -> TransfersRoute(
+                    transfers = transfers,
+                    onCancel = vm::cancelTransfer,
+                    onRetry = vm::retryTransfer,
+                    onClear = vm::clearFinishedTransfers
+                )
+                Tab.Recent -> RecentRoute(recent = recent, onOpen = { selected = Tab.Files })
+                Tab.Settings -> SettingsRoute(
+                    auth = auth,
+                    storage = storage,
+                    connection = connection,
+                    profileName = profile?.displayName,
+                    profilePhone = profile?.phone,
+                    totalSize = totalSize,
+                    fileCount = fileCount,
+                    encryptUploads = encryptUploads,
+                    onEncryptChange = { encryptUploads = it },
+                    busy = busy,
+                    onLogOut = vm::logOut
+                )
+            }
+        }
+    }
+}
