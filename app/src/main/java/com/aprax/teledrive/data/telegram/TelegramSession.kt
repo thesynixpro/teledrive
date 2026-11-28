@@ -760,16 +760,72 @@ class TelegramSession(
         return if (cls != null) java.lang.reflect.Array.newInstance(cls, 0)!! else emptyArray<Any>()
     }
 
+    /**
+     * Builds the `InputMessageDocument` for one upload part.
+     *
+     * TDLib changed this message content's shape, and picking the wrong one fails
+     * late and confusingly: [Td.setIfPresent] swallows the field type mismatch, so
+     * `document` stays null and TDLib answers "Document must be non-empty" (code
+     * 400) for every upload. The declared field type decides which shape to build;
+     * see the inline comment for the two schemas.
+     */
     private fun inputDocument(file: File, mimeType: String, caption: String): Any {
         val inputFile = Td.obj("InputFileLocal", "path" to file.absolutePath)
         val formatted = Td.obj("FormattedText", "text" to caption, "entities" to emptyEntities())
-        return Td.obj(
-            "InputMessageDocument",
-            "document" to inputFile,
-            "thumbnail" to null,
-            "disableContentTypeDetection" to false,
-            "caption" to formatted
-        )
+        val content = Td.obj("InputMessageDocument")
+
+        // A known MIME type means detection is not needed; an unknown one lets TDLib
+        // sniff the content instead of shipping a meaningless octet-stream label.
+        val detect = mimeType.isBlank() || mimeType == "application/octet-stream"
+
+        // TDLib has shipped two different shapes for this message content:
+        //
+        //  1. TDLib >= 1.8.68
+        //     inputMessageDocument document:InputDocument caption:FormattedText
+        //     inputDocument document:InputFile thumbnail:inputThumbnail
+        //                   disable_content_type_detection:Bool
+        //  2. older
+        //     inputMessageDocument document:InputFile thumbnail:inputThumbnail
+        //                           disable_content_type_detection:Bool
+        //                           caption:FormattedText
+        //
+        // Passing an `InputFileLocal` where shape 1 expects an `InputDocument` does
+        // not throw: setIfPresent swallows the type mismatch, the field stays null
+        // and TDLib answers "Document must be non-empty" (code 400). The declared
+        // type of the field decides which shape to build.
+        val declared = Td.fieldType(content, "document")
+        val needsWrapper = declared != null && declared.simpleName == "InputDocument"
+
+        val document = if (needsWrapper) {
+            val holder = Td.newOrNull("InputDocument") ?: inputFile
+            if (holder !== inputFile) {
+                // Shape 1 wraps the file under a generic `document` field.
+                val nested = Td.setIfPresent(holder, "document", inputFile)
+                if (!nested) {
+                    // Shape 1b: the pre-1.7 InputDocument { id, accessHash, file }.
+                    Td.setIfPresent(holder, "id", "")
+                    Td.setIfPresent(holder, "accessHash", 0L)
+                    Td.setIfPresent(holder, "file", inputFile)
+                }
+                Td.setIfPresent(holder, "thumbnail", null)
+                Td.setIfPresent(holder, "disableContentTypeDetection", !detect)
+            }
+            holder
+        } else {
+            inputFile
+        }
+
+        if (!Td.setIfPresent(content, "document", document)) {
+            throw IllegalStateException(
+                "TdApi.InputMessageDocument.document is ${declared?.name ?: "absent"}; " +
+                    "cannot attach ${file.name}"
+            )
+        }
+        Td.setIfPresent(content, "caption", formatted)
+        // Only shape 2 carries these on the content object itself.
+        Td.setIfPresent(content, "thumbnail", null)
+        Td.setIfPresent(content, "disableContentTypeDetection", !detect)
+        return content
     }
 
     /**
