@@ -1,79 +1,224 @@
-name: Build TeleDrive APK and publish Latest Release
+package com.aprax.teledrive.data
 
-on:
-  push:
-    branches: [ "main" ]
-  workflow_dispatch:
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Log
+import com.aprax.teledrive.data.local.DriveFileDao
+import com.aprax.teledrive.data.local.DriveFileEntity
+import com.aprax.teledrive.data.local.TransferDao
+import com.aprax.teledrive.data.local.TransferEntity
+import com.aprax.teledrive.data.local.TransferState
+import com.aprax.teledrive.data.telegram.AuthState
+import com.aprax.teledrive.data.telegram.StorageState
+import com.aprax.teledrive.data.telegram.TelegramSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
-permissions:
-  contents: write
+/**
+ * Single source of truth for the UI: exposes the TDLib session state and the Room
+ * index, and coordinates the two (transfer updates are persisted, uploads are
+ * indexed as soon as they finish).
+ */
+class DriveRepository(
+    private val context: Context,
+    private val session: TelegramSession,
+    private val fileDao: DriveFileDao,
+    private val transferDao: TransferDao
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-concurrency:
-  group: teledrive-release
-  cancel-in-progress: false
+    val authState: Flow<AuthState> = session.authState
+    val storageState: Flow<StorageState> = session.storageState
+    val connection = session.connection
+    val profile = session.profile
+    val progress = session.progress
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+    val files: Flow<List<DriveFileEntity>> = fileDao.observeAll()
+    val recentFiles: Flow<List<DriveFileEntity>> = fileDao.observeRecent(20)
+    val transfers: Flow<List<TransferEntity>> = transferDao.observeAll()
+    val activeTransfers: Flow<List<TransferEntity>> = transferDao.observeActive()
+    val totalSize: Flow<Long> = fileDao.observeTotalSize()
+    val fileCount: Flow<Int> = fileDao.observeCount()
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+    init {
+        // Persist everything the session reports so the UI survives process death.
+        scope.launch { session.transferUpdates.collect { transferDao.upsert(it) } }
+        scope.launch { session.fileUploaded.collect { fileDao.upsert(it) } }
+        session.start()
+    }
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+    fun search(query: String): Flow<List<DriveFileEntity>> = fileDao.search(query)
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+    suspend fun findFile(id: String): DriveFileEntity? = fileDao.findById(id)
 
-      - name: Accept Android licenses and install SDK packages
-        run: |
-          set +e
-          SDKMGR="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMGR" ]; then
-            SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
-          fi
-          echo "sdkmanager: ${SDKMGR:-not found}"
-          yes | "$SDKMGR" --licenses || true
-          yes | "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          exit 0
+    // ------------------------------------------------------------------- auth
 
-      - name: Build debug APK
-        env:
-          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-        run: |
-          gradle --version
-          gradle wrapper --gradle-version 8.9
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+    suspend fun submitPhoneNumber(phone: String) = runAction { session.submitPhoneNumber(phone) }
+    suspend fun submitCode(code: String) = runAction { session.submitCode(code) }
+    suspend fun submitPassword(password: String) = runAction { session.submitPassword(password) }
+    suspend fun submitRegistration(first: String, last: String) =
+        runAction { session.submitRegistration(first, last) }
 
-      - name: Verify APK
-        run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+    suspend fun logOut() = runAction { session.logOut() }
 
-      - name: Publish APK to GitHub Latest Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: TeleDrive - Aprax v0.1.${{ github.run_number }}
-          body: |
-            Automated Android debug build.
+    /** Tears down and rebuilds the TDLib client (used by the "Try again" action). */
+    suspend fun restart() = session.restart()
 
-            Commit: ${{ github.sha }}
+    // ---------------------------------------------------------------- storage
 
-            Note: TDLib-based Telegram login (phone / OTP / two-step password), the
-            private storage channel and encrypted chunked transfers are implemented.
-            Sign in from the app's Home screen to use them.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          make_latest: true
-          generate_release_notes: true
+    suspend fun createStorageChannel(): Long = session.createStorageChannel()
+    suspend fun useExistingChannel(chatId: Long) = session.useExistingChannel(chatId)
+
+    // --------------------------------------------------------------- transfers
+
+    /**
+     * Copies a picked document into app storage, then uploads it.
+     *
+     * Copying first is required: TDLib uploads from a filesystem path, and the
+     * picked `content://` URI may become unreadable once our process is backgrounded.
+     */
+    suspend fun uploadDocument(
+        uri: Uri,
+        encrypt: Boolean,
+        onTransferUpdate: (TransferEntity) -> Unit
+    ): DriveFileEntity = withContext(Dispatchers.IO) {
+        val meta = readMetadata(uri)
+        val staging = File(context.cacheDir, "staging_${System.currentTimeMillis()}_${meta.name}")
+        staging.parentFile?.mkdirs()
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            staging.outputStream().use { output -> input.copyTo(output) }
+        } ?: throw IllegalStateException("Cannot read the selected file")
+
+        val transfer = TransferEntity(
+            id = java.util.UUID.randomUUID().toString(),
+            fileName = meta.name,
+            direction = "UPLOAD",
+            state = TransferState.QUEUED,
+            bytesTransferred = 0,
+            totalBytes = meta.size,
+            driveFileId = null,
+            sourceUri = uri.toString(),
+            errorMessage = null,
+            createdAt = System.currentTimeMillis(),
+            updatedAt = System.currentTimeMillis()
+        )
+        transferDao.upsert(transfer)
+
+        try {
+            session.upload(
+                source = staging,
+                name = meta.name,
+                mimeType = meta.mimeType,
+                encrypt = encrypt,
+                transferId = transfer.id,
+                sourceUri = uri.toString()
+            ) { update ->
+                scope.launch { transferDao.upsert(update) }
+                onTransferUpdate(update)
+            }
+        } finally {
+            staging.delete()
+        }
+    }
+
+    suspend fun downloadFile(
+        entity: DriveFileEntity,
+        onTransferUpdate: (TransferEntity) -> Unit
+    ): File = withContext(Dispatchers.IO) {
+        val outDir = File(context.filesDir, "downloads").apply { mkdirs() }
+        val destination = uniqueFile(outDir, entity.name)
+        val transferId = java.util.UUID.randomUUID().toString()
+        session.download(entity, destination, transferId) { update ->
+            scope.launch { transferDao.upsert(update) }
+            onTransferUpdate(update)
+        }
+    }
+
+    suspend fun deleteFile(entity: DriveFileEntity) = runAction {
+        try {
+            session.deleteFile(entity)
+            fileDao.deleteById(entity.id)
+        } catch (t: Throwable) {
+            Log.w(TAG, "delete failed", t)
+            throw t
+        }
+    }
+
+    suspend fun renameFile(entity: DriveFileEntity, newName: String): DriveFileEntity {
+        val updated = session.renameFile(entity, newName)
+        fileDao.upsert(updated)
+        return updated
+    }
+
+    suspend fun cancelTransfer(transferId: String) {
+        session.cancel(transferId)
+        transferDao.updateState(transferId, TransferState.CANCELLED, "Cancelled", System.currentTimeMillis())
+    }
+
+    suspend fun clearFinishedTransfers() = transferDao.clearFinished()
+
+    /**
+     * Retries a failed upload. The picked URI is persisted on the transfer, so this
+     * works even after an app restart as long as the URI grant is still valid.
+     */
+    suspend fun retryTransfer(transfer: TransferEntity, onTransferUpdate: (TransferEntity) -> Unit) {
+        val uri = transfer.sourceUri
+        if (transfer.direction == "UPLOAD" && uri != null) {
+            uploadDocument(Uri.parse(uri), encrypt = false, onTransferUpdate = onTransferUpdate)
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private suspend fun runAction(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            Log.w(TAG, "action failed", t)
+            throw t
+        }
+    }
+
+    private data class Metadata(val name: String, val size: Long, val mimeType: String)
+
+    private fun readMetadata(uri: Uri): Metadata {
+        var name = "file_${System.currentTimeMillis()}"
+        var size = -1L
+        runCatching {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIdx >= 0) cursor.getString(nameIdx)?.let { name = it }
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx)
+                }
+            }
+        }
+        val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+        return Metadata(name, size, mime)
+    }
+
+    private fun uniqueFile(dir: File, name: String): File {
+        var candidate = File(dir, name)
+        if (!candidate.exists()) return candidate
+        val dot = name.lastIndexOf('.')
+        val base = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        var index = 1
+        while (candidate.exists()) {
+            candidate = File(dir, "$base ($index)$ext")
+            index++
+        }
+        return candidate
+    }
+
+    private companion object {
+        const val TAG = "DriveRepository"
+    }
+}
