@@ -11,6 +11,7 @@ import com.aprax.teledrive.security.ChunkManifest
 import com.aprax.teledrive.security.CryptoManager
 import com.aprax.teledrive.security.FileEncryptor
 import com.aprax.teledrive.security.FileEncryptor.Companion.toHex
+import com.aprax.teledrive.security.TelegramCredentials
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -91,6 +92,23 @@ class TelegramSession(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefs = context.getSharedPreferences("teledrive_session", Context.MODE_PRIVATE)
 
+    /**
+     * Telegram API credentials. Each user may enter their own on the device; those
+     * values are Keystore-encrypted and take precedence over the build-time default.
+     */
+    private val credentials = TelegramCredentials(context, crypto)
+
+    /** Where the credentials in use came from, for the Settings screen label. */
+    private val _credentialSource = MutableStateFlow(
+        TelegramCredentials.Resolved.Source.BUILD
+    )
+    val credentialSource: StateFlow<TelegramCredentials.Resolved.Source> =
+        _credentialSource.asStateFlow()
+
+    /** True when a usable pair exists right now (device or build). */
+    private val _credentialsAvailable = MutableStateFlow(false)
+    val credentialsAvailable: StateFlow<Boolean> = _credentialsAvailable.asStateFlow()
+
     private val _authState = MutableStateFlow<AuthState>(AuthState.Initializing)
     val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
@@ -134,6 +152,15 @@ class TelegramSession(
         val displayName: String get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Telegram user" }
     }
 
+    init {
+        // Publish the credential state immediately so the UI can decide between the
+        // sign-in form and the "add your API credentials" form before TDLib starts.
+        val resolved = resolveCredentials()
+        _credentialsAvailable.value = resolved != null
+        _credentialSource.value = resolved?.source
+            ?: TelegramCredentials.Resolved.Source.BUILD
+    }
+
     // ---------------------------------------------------------------- lifecycle
 
     /**
@@ -144,14 +171,19 @@ class TelegramSession(
         if (started) return
         started = true
 
-        if (apiId() == 0 || BuildConfig.TELEGRAM_API_HASH.isBlank()) {
+        val resolved = resolveCredentials()
+        if (resolved == null) {
+            started = false
+            _credentialsAvailable.value = false
             _authState.value = AuthState.NotConfigured(
-                "Telegram API credentials are missing. Set TELEGRAM_API_ID and TELEGRAM_API_HASH " +
-                    "in local.properties (or the GitHub secrets) and rebuild."
+                "Enter your Telegram API ID and API hash to continue. " +
+                    "Get them from my.telegram.org → API development tools."
             )
             _connection.value = ConnectionState("Not configured", false)
             return
         }
+        _credentialsAvailable.value = true
+        _credentialSource.value = resolved.source
 
         try {
             val created = Client.create(
@@ -176,6 +208,13 @@ class TelegramSession(
      */
     private suspend fun sendParameters() {
         if (parametersSent) return
+        val resolved = resolveCredentials()
+        if (resolved == null) {
+            _authState.value = AuthState.NotConfigured(
+                "Enter your Telegram API ID and API hash to continue."
+            )
+            return
+        }
         val base = File(context.filesDir, "tdlib").apply { mkdirs() }
         val filesDir = File(base, "files").apply { mkdirs() }
         val key = crypto.rawDataKey(prefs)
@@ -188,8 +227,8 @@ class TelegramSession(
             "useChatInfoDatabase" to true,
             "useMessageDatabase" to true,
             "useSecretChats" to false,
-            "apiId" to apiId(),
-            "apiHash" to BuildConfig.TELEGRAM_API_HASH,
+            "apiId" to resolved.apiId,
+            "apiHash" to resolved.apiHash,
             "systemLanguageCode" to "en",
             "deviceModel" to deviceModel(),
             "systemVersion" to android.os.Build.VERSION.RELEASE.orEmpty(),
@@ -1073,7 +1112,53 @@ class TelegramSession(
     private fun deviceModel(): String =
         "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim().ifBlank { "Android" }
 
-    private fun apiId(): Int = BuildConfig.TELEGRAM_API_ID.trim().toIntOrNull() ?: 0
+    /**
+     * Resolves the pair TDLib should authenticate with: a pair the user saved on
+     * this device wins, otherwise the build-time default from `local.properties`
+     * or the CI secrets.
+     */
+    private fun resolveCredentials(): TelegramCredentials.Resolved? {
+        val buildId = BuildConfig.TELEGRAM_API_ID.trim().toIntOrNull() ?: 0
+        return credentials.resolve(buildId, BuildConfig.TELEGRAM_API_HASH.trim())
+    }
+
+    /** True when a usable pair exists, from either source. */
+    fun hasCredentials(): Boolean = resolveCredentials() != null
+
+    /** API id currently in effect, or 0. Used only for display in Settings. */
+    fun effectiveApiId(): Int = resolveCredentials()?.apiId ?: 0
+
+    /**
+     * Saves a user-supplied pair and restarts TDLib so it is applied immediately.
+     *
+     * TDLib only accepts `setTdlibParameters` once per client, so the old client
+     * must be closed before the new credentials can take effect. Throws
+     * [IllegalArgumentException] with a user-readable message when the values are
+     * malformed; nothing is stored in that case.
+     */
+    suspend fun saveCredentials(apiIdRaw: String, apiHashRaw: String) {
+        when (val result = credentials.save(apiIdRaw, apiHashRaw)) {
+            is TelegramCredentials.Validation.Ok -> Unit
+            is TelegramCredentials.Validation.Invalid ->
+                throw IllegalArgumentException(result.reason)
+        }
+        restart()
+    }
+
+    /** Forgets the device pair and restarts, falling back to the build default. */
+    suspend fun clearCredentials() {
+        credentials.clear()
+        restart()
+    }
+
+    /** Masked form of the api_hash, safe to render: first 4 and last 4 characters. */
+    fun maskedApiHash(): String {
+        val hash = when (_credentialSource.value) {
+            TelegramCredentials.Resolved.Source.DEVICE -> credentials.deviceApiHash()
+            else -> BuildConfig.TELEGRAM_API_HASH.trim()
+        }
+        return if (hash.length <= 8) "—" else "${hash.take(4)}…${hash.takeLast(4)}"
+    }
 
     private fun describe(prefix: String, t: Throwable): String = when (t) {
         is TdException -> "$prefix: ${t.message} (code ${t.code})"
