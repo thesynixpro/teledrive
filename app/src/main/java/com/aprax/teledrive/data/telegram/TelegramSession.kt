@@ -841,6 +841,13 @@ class TelegramSession(
                 uploadPathIndex[part.absolutePath] = transferId
                 val caption = if (index == 0) headerCaption
                     else ChunkManifest.encodePart(index, sha256(part), fileId)
+                // Only the first message is a real media message worth previewing;
+                // the later parts are chunks and never get a thumbnail.
+                val partThumbnail = if (index == 0) {
+                    inputThumbnailFor(part, name, mimeType, encrypt)
+                } else {
+                    null
+                }
                 val message = sendAs<TdApi.Message>(
                     "SendMessage",
                     "chatId" to chatId,
@@ -848,7 +855,7 @@ class TelegramSession(
                     "replyTo" to null,
                     "options" to null,
                     "replyMarkup" to null,
-                    "inputMessageContent" to inputDocument(part, mimeType, caption)
+                    "inputMessageContent" to inputDocument(part, mimeType, caption, partThumbnail)
                 )
                 // The id returned above is temporary while the document uploads;
                 // only the id from updateMessageSendSucceeded can be fetched later.
@@ -918,7 +925,12 @@ class TelegramSession(
      * 400) for every upload. The declared field type decides which shape to build;
      * see the inline comment for the two schemas.
      */
-    private fun inputDocument(file: File, mimeType: String, caption: String): Any {
+    private fun inputDocument(
+        file: File,
+        mimeType: String,
+        caption: String,
+        thumbnail: Any? = null
+    ): Any {
         val inputFile = Td.obj("InputFileLocal", "path" to file.absolutePath)
         val formatted = Td.obj("FormattedText", "text" to caption, "entities" to emptyEntities())
         val content = Td.obj("InputMessageDocument")
@@ -956,7 +968,7 @@ class TelegramSession(
                     Td.setIfPresent(holder, "accessHash", 0L)
                     Td.setIfPresent(holder, "file", inputFile)
                 }
-                Td.setIfPresent(holder, "thumbnail", null)
+                Td.setIfPresent(holder, "thumbnail", thumbnail)
                 Td.setIfPresent(holder, "disableContentTypeDetection", !detect)
             }
             holder
@@ -972,9 +984,76 @@ class TelegramSession(
         }
         Td.setIfPresent(content, "caption", formatted)
         // Only shape 2 carries these on the content object itself.
-        Td.setIfPresent(content, "thumbnail", null)
+        Td.setIfPresent(content, "thumbnail", thumbnail)
         Td.setIfPresent(content, "disableContentTypeDetection", !detect)
         return content
+    }
+
+    /**
+     * Which preview Telegram can store for [mimeType], or null for anything else.
+     *
+     * Kept next to the upload code because it decides what thumbnail, if any, gets
+     * attached — the read side only ever consumes what was written here.
+     */
+    private fun previewKind(name: String, mimeType: String): PreviewKind? {
+        val type = mimeType.lowercase()
+        if (type.startsWith("image/") && !type.contains("svg")) return PreviewKind.Image
+        if (type.startsWith("video/")) return PreviewKind.Video
+        return when (name.substringAfterLast('.', "").lowercase()) {
+            "jpg", "jpeg", "png", "webp", "heic", "heif", "bmp", "gif" -> PreviewKind.Image
+            "mp4", "mkv", "webm", "mov", "3gp", "m4v" -> PreviewKind.Video
+            else -> null
+        }
+    }
+
+    /**
+     * Builds the `InputThumbnail` Telegram stores next to a media message.
+     *
+     * Only meaningful for user data: an encrypted payload is ciphertext, so its
+     * "preview" would be noise and none is sent. Returns null for anything that is
+     * not an image or a video, for a file that is too large to be a part worth
+     * previewing, and whenever decoding fails — the upload itself never depends on
+     * this, so a null here simply means "no preview", not a failed upload.
+     */
+    private suspend fun inputThumbnailFor(
+        source: File,
+        name: String,
+        mimeType: String,
+        encrypt: Boolean
+    ): Any? = withContext(Dispatchers.IO) {
+        if (encrypt) return@withContext null
+        val kind = previewKind(name, mimeType) ?: return@withContext null
+        // A part bigger than this is either the whole file or a slice of one, and a
+        // thumbnail of a slice would look broken. Telegram caps thumbnails anyway.
+        if (source.length() > THUMBNAIL_SOURCE_LIMIT_BYTES) return@withContext null
+        val frame = when (kind) {
+            PreviewKind.Image -> OnlinePreview.imageAt(source, THUMBNAIL_MAX_PIXELS * 4)
+            PreviewKind.Video -> OnlinePreview.representativeVideoFrame(source)
+        } ?: return@withContext null
+        val bytes = OnlinePreview.jpegBytes(frame, THUMBNAIL_MAX_PIXELS)
+            ?: return@withContext null
+        val local = File(source.parentFile, "${source.name}.thumb.jpg")
+        runCatching { local.writeBytes(bytes) }.getOrNull() ?: return@withContext null
+        // The declared size is what Telegram validates its own thumbnail bounds
+        // against, so the scaled dimensions are passed rather than placeholders.
+        val scale = THUMBNAIL_MAX_PIXELS.toFloat() / maxOf(frame.width, frame.height, 1)
+        val thumbWidth = if (scale < 1f) (frame.width * scale).toInt().coerceAtLeast(1)
+            else frame.width
+        val thumbHeight = if (scale < 1f) (frame.height * scale).toInt().coerceAtLeast(1)
+            else frame.height
+        Td.obj(
+            "InputThumbnail",
+            "thumbnail" to Td.obj("InputFileLocal", "path" to local.absolutePath),
+            "width" to thumbWidth,
+            "height" to thumbHeight
+        ).also { built ->
+            // TDLib rejects a message whose thumbnail is malformed, and that would
+            // fail the whole upload, so a thumbnail that did not build cleanly is
+            // dropped here instead of being sent.
+            val attached = Td.getObject(built, "thumbnail") != null
+            val sized = Td.getInt(built, "width") > 0 && Td.getInt(built, "height") > 0
+            if (!attached || !sized) return@withContext null
+        }
     }
 
     /**
@@ -1403,31 +1482,45 @@ class TelegramSession(
         val message = runCatching {
             sendAs<TdApi.Message>("GetMessage", "chatId" to entity.telegramChatId, "messageId" to firstId)
         }.getOrNull() ?: return null
-        val content = Td.getObject(message, "content") ?: return null
 
-        // Photo messages keep their sizes on the photo object; documents carry a
-        // thumbnail either on the document itself or on the content wrapper.
-        val photo = Td.getObject(content, "photo")
-        if (photo != null) {
-            val sizes = Td.get(photo, "sizes")
+        // Only media content types can carry a preview. Reading the constructor name
+        // keeps the lookup honest rather than probing fields that do not exist.
+        val content = Td.getObject(message, "content") ?: return null
+        val kind = content.javaClass.simpleName.removePrefix("Message")
+
+        val media: Any? = when (kind) {
+            "Photo" -> content
+            "Video" -> Td.getObject(content, "video")
+            "Animation" -> Td.getObject(content, "animation")
+            "VideoNote" -> Td.getObject(content, "videoNote")
+            "Document" -> Td.getObject(content, "document")
+            else -> null
+        } ?: return null
+
+        // A Photo keeps its sizes as several resolutions of the same image, so the
+        // largest one is used. Everything else has a single dedicated thumbnail.
+        if (kind == "Photo") {
+            val sizes = Td.get(media, "sizes")
             if (sizes is Array<*>) {
                 // Sizes are ordered smallest first, so the last entry is the largest.
                 val best = sizes.lastOrNull()?.let { Td.getObject(it, "photo") }
-                if (best != null) return downloadThumbnailBytes(best)
+                if (best != null) downloadThumbnailBytes(best)?.let { return it }
             }
         }
 
-        val document = Td.getObject(content, "document")
-        val holder = document?.let { Td.getObject(it, "thumbnail") }
-            ?: Td.getObject(content, "thumbnail")
-        val holderFile = holder?.let { Td.getObject(it, "file") }
+        // Video, animation and video-note all expose `thumbnail`, which holds the
+        // file under a field that TDLib has named differently across releases.
+        val holder = Td.getObject(media, "thumbnail")
+            ?: Td.getObject(media, "photoSize")
+        val holderFile = holder?.let {
+            Td.getObject(it, "file") ?: Td.getObject(it, "photo")
+        }
         if (holderFile != null) {
             downloadThumbnailBytes(holderFile)?.let { return it }
         }
 
         // Last resort: the blurred minithumbnail, which needs no download at all.
-        val mini = document?.let { Td.get(it, "minithumbnail") }
-            ?: Td.get(content, "minithumbnail")
+        val mini = Td.get(media, "minithumbnail") ?: Td.get(content, "minithumbnail")
         if (mini == null) return null
         return (Td.get(mini, "data") as? ByteArray)?.takeIf { it.isNotEmpty() }
     }
@@ -1674,6 +1767,23 @@ class TelegramSession(
         private const val THUMBNAIL_TIMEOUT_MS = 15L * 1000
 
         /**
+         * Largest side of the JPEG stored as a message thumbnail.
+         *
+         * Telegram itself keeps thumbnails around this size, and a smaller preview
+         * also keeps the upload cheap: this is generated once per part, not per byte.
+         */
+        private const val THUMBNAIL_MAX_PIXELS = 320
+
+        /**
+         * Upload parts larger than this get no thumbnail.
+         *
+         * Set just above the chunk size so an ordinary photo or a video clip of any
+         * reasonable length still qualifies; only a part that is a slice of a larger
+         * file can exceed it, and a still frame from a chunk is not a real preview.
+         */
+        private const val THUMBNAIL_SOURCE_LIMIT_BYTES = 1_600L * 1024 * 1024
+
+        /**
          * How long to wait for the permanent id of a sent message. The document
          * has already uploaded by the time Telegram assigns it, so this only needs
          * to cover the server round-trip.
@@ -1712,3 +1822,11 @@ class TdException(val code: Int, message: String) : Exception(message) {
 
 /** Thrown when the user cancels a transfer; mapped to TransferState.CANCELLED. */
 class TransferCancelledException : Exception("Cancelled")
+
+/**
+ * Media kinds Telegram can store an inline preview for.
+ *
+ * Used on the upload side to decide whether a thumbnail can be generated, and read
+ * back on the download side when picking a file out of a message.
+ */
+internal enum class PreviewKind { Image, Video }
