@@ -201,7 +201,7 @@ private fun OnlineThumbnail(bytes: ByteArray, kind: FileKind) {
 private fun MediaPreview(file: File, kind: FileKind) {
     val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath) {
         value = withContext(Dispatchers.IO) {
-            if (kind == FileKind.Video) OnlinePreview.videoFrame(file)
+            if (kind == FileKind.Video) OnlinePreview.representativeVideoFrame(file)
             else OnlinePreview.imageAt(file)
         }
     }
