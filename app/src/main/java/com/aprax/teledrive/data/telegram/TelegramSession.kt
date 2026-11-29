@@ -1066,6 +1066,13 @@ class TelegramSession(
      */
     private suspend fun rescanChannel(entity: DriveFileEntity): ChunkManifest? {
         val found = LinkedHashMap<Int, Long>()
+        // Per-part hashes read back from the captions, so assembly can verify each
+        // part instead of only the whole file at the very end.
+        val hashes = HashMap<Int, String>()
+        // Part captions written by older builds carry no file id, so they cannot be
+        // attributed by caption alone. They are parked here and matched by position
+        // further down.
+        val orphans = ArrayList<ChunkManifest.Part>()
         var header: ChunkManifest? = null
         var fromMessageId = 0L
         var guard = 0
@@ -1098,7 +1105,14 @@ class TelegramSession(
                     }
                 }
                 val marker = ChunkManifest.parsePartMarker(caption)
-                if (marker != null && marker.fileId == entity.id) found[marker.index] = message.id
+                if (marker != null) {
+                    if (marker.fileId == entity.id) {
+                        found[marker.index] = message.id
+                        hashes[marker.index] = marker.sha256
+                    } else if (marker.fileId == null) {
+                        orphans.add(ChunkManifest.Part(marker.index, message.id, 0L, marker.sha256))
+                    }
+                }
             }
 
             // History is returned newest first, so keep paging back until exhausted.
@@ -1115,6 +1129,26 @@ class TelegramSession(
 
         val known = header ?: return null
         if (found.isEmpty()) return null
+
+        // Legacy fallback: builds before per-part file ids wrote captions with only
+        // an index and a hash. They cannot be attributed by caption, but messages in
+        // a channel are ordered, and a file's parts are sent back-to-back, so the
+        // newest run of N consecutive part messages belongs to the newest file.
+        //
+        // Restricted to the case where *nothing* was attributed (only part 0, found
+        // via the header) so a partially recovered file is never overwritten with
+        // guessed ids. Files older than the newest are not rescued; they keep the
+        // ids the Room index already holds, or must be re-uploaded.
+        if (found.size == 1 && known.partCount > 1 && orphans.size >= known.partCount - 1) {
+            val orderedOrphans = orphans.sortedBy { it.messageId }
+            val run = orderedOrphans.subList(orderedOrphans.size - (known.partCount - 1), orderedOrphans.size)
+            for (index in 1 until known.partCount) {
+                val candidate = run[index - 1]
+                found[index] = candidate.messageId
+                if (candidate.sha256.isNotBlank()) hashes[index] = candidate.sha256
+            }
+        }
+
         // Every part index 0 until the header's declared count must be present.
         // Assembly concatenates parts in order, so a single gap would silently
         // produce a truncated file that only fails later as a checksum error —
@@ -1127,7 +1161,7 @@ class TelegramSession(
                 "The messages may have been deleted from the storage channel."
         }
         val ordered = found.toSortedMap().map { (index, messageId) ->
-            ChunkManifest.Part(index, messageId, 0L, "")
+            ChunkManifest.Part(index, messageId, 0L, hashes[index].orEmpty())
         }
         return known.copy(parts = ordered, partCount = ordered.size)
     }
