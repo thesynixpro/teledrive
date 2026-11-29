@@ -41,7 +41,7 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="true"
             android:label="@string/app_name"
-            android:theme="@style/Theme.TeleDrive"
+            android:theme="@style/Theme.TeleDrive.Splash"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
