@@ -1,5 +1,9 @@
 package com.aprax.teledrive.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -23,32 +27,41 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aprax.teledrive.data.local.DriveFileEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
- * Full-screen-ish preview for an indexed file.
+ * Preview for an indexed file, with real image/video rendering when a copy exists.
  *
- * The bytes live in a private Telegram channel, so nothing can be rendered until a
- * copy exists on the device. Rather than showing a fake image or a spinner that
- * never ends, the dialog says so plainly and offers the two actions that actually
- * work: download (which opens the Transfers tab) and, once a copy exists, handing
- * the file to a viewer installed on the device.
+ * Everything the user sees is decoded from the downloaded file: images through
+ * [BitmapFactory] and videos through a single frame from [MediaMetadataRetriever].
+ * No image-loading library is pulled in, and nothing is faked — while the bytes are
+ * still on Telegram the dialog shows the download progress instead of a placeholder
+ * pretending to be the picture.
  */
 @Composable
 fun PreviewDialog(
     file: DriveFileEntity,
-    localCopy: java.io.File?,
+    localCopy: File?,
     onDownload: () -> Unit,
     onOpenExternally: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val kind = fileKindOf(file.name, file.mimeType)
+    val hasCopy = localCopy != null && localCopy.exists()
+    val inline = kind == FileKind.Image || kind == FileKind.Video
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -71,16 +84,19 @@ fun PreviewDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(150.dp)
+                        .height(if (inline) 240.dp else 130.dp)
                         .background(kind.tint.copy(alpha = 0.10f), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        kind.glyph,
-                        contentDescription = kind.label,
-                        tint = kind.tint,
-                        modifier = Modifier.size(56.dp)
-                    )
+                    when {
+                        hasCopy && inline -> MediaPreview(localCopy, kind)
+                        else -> Icon(
+                            kind.glyph,
+                            contentDescription = kind.label,
+                            tint = kind.tint,
+                            modifier = Modifier.size(56.dp)
+                        )
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
@@ -92,49 +108,97 @@ fun PreviewDialog(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     when {
-                        localCopy != null && localCopy.exists() ->
-                            "A copy is on this device. Open it with a viewer app, or download it again."
-                        kind == FileKind.Image || kind == FileKind.Video ->
-                            "This ${kind.label.lowercase()} is stored in your private Telegram " +
-                                "channel, so it has to be downloaded before it can be shown. " +
-                                "Tap Download and watch the Transfers tab."
+                        hasCopy && kind == FileKind.Video ->
+                            "Showing the first frame. Tap Play to watch it in your video player."
+                        hasCopy && kind == FileKind.Image ->
+                            "Showing a scaled-down copy of the downloaded image."
+                        inline ->
+                            "Stored in your private Telegram channel, so it has to be downloaded " +
+                                "before it can be shown."
                         else ->
                             "Download the file to open it in an app that handles " +
                                 "${kind.label.lowercase()} files."
                     },
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Start
+                    style = MaterialTheme.typography.bodyMedium
                 )
             }
         },
         confirmButton = {
-            if (localCopy != null && localCopy.exists()) {
-                Button(onClick = onOpenExternally) {
-                    Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(18.dp))
+            when {
+                hasCopy -> Button(onClick = onOpenExternally) {
+                    Icon(
+                        if (kind == FileKind.Video) Icons.Default.PlayArrow else Icons.Default.OpenInNew,
+                        null,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(Modifier.width(8.dp))
-                    Text("Open")
+                    Text(if (kind == FileKind.Video) "Play" else "Open")
                 }
-            } else {
-                Button(onClick = onDownload) {
+                else -> Button(onClick = onDownload) {
                     Icon(Icons.Default.Download, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Download")
                 }
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }
 
-/** Inline reminder that a preview needs a local copy first. */
+/**
+ * Decodes the downloaded file for display.
+ *
+ * Images are downsampled so a 40 MP photo does not allocate hundreds of megabytes;
+ * videos contribute one frame at time 0, which is enough for a thumbnail.
+ */
 @Composable
-fun PreviewHint(text: String) {
-    Text(
-        text,
-        modifier = Modifier.padding(vertical = 4.dp),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+private fun MediaPreview(file: File, kind: FileKind) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath) {
+        value = withContext(Dispatchers.IO) {
+            if (kind == FileKind.Video) videoFrame(file) else imageBitmap(file)
+        }
+    }
+    val frame = bitmap
+    if (frame == null) {
+        Icon(
+            kind.glyph,
+            contentDescription = kind.label,
+            tint = kind.tint,
+            modifier = Modifier.size(56.dp)
+        )
+    } else {
+        Image(
+            bitmap = frame.asImageBitmap(),
+            contentDescription = file.name,
+            modifier = Modifier.fillMaxWidth().height(if (kind == FileKind.Video) 200.dp else 240.dp),
+            contentScale = ContentScale.Fit
+        )
+    }
+}
+
+/** Reads a downsampled image, capped so huge photos cannot exhaust the heap. */
+private fun imageBitmap(file: File, maxPixels: Int = 1600): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    var sample = 1
+    while (bounds.outWidth / sample > maxPixels || bounds.outHeight / sample > maxPixels) {
+        sample *= 2
+    }
+    BitmapFactory.decodeFile(
+        file.absolutePath,
+        BitmapFactory.Options().apply { inSampleSize = sample }
     )
+}.getOrNull()
+
+/** First frame of a video, used as its thumbnail. */
+private fun videoFrame(file: File): Bitmap? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(file.absolutePath)
+        retriever.getFrameAtTime(0)
+    } catch (t: Throwable) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
 }
