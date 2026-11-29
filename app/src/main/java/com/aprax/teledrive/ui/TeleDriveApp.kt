@@ -53,12 +53,26 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.aprax.teledrive.data.local.TransferState
 import com.aprax.teledrive.data.telegram.AuthState
 import com.aprax.teledrive.data.telegram.StorageState
 import com.aprax.teledrive.update.ApkUpdater
 import com.aprax.teledrive.update.UpdateState
+
+/**
+ * How long the launch screen is guaranteed to stay, at minimum, after TDLib reports a
+ * real state. Only a flicker guard: it is never used to hide slow work.
+ */
+private const val SPLASH_MIN_VISIBLE_MS = 600L
+
+/**
+ * Upper bound on the launch screen. If TDLib never leaves [AuthState.Initializing] the
+ * splash would otherwise be permanent and the user could never reach login or Settings,
+ * so after this the normal UI takes over and reports the real (unfinished) state itself.
+ */
+private const val SPLASH_MAX_VISIBLE_MS = 20_000L
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Default.Home),
@@ -148,10 +162,28 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
      * AuthState.Initializing means the client has not finished loading its database.
      * It is dismissed as soon as a real state is known, so it never delays a signed-in
      * user behind a timer.
+     *
+     * Both guards live here rather than in the splash itself, so the splash stays a
+     * dumb view of [auth] with no clock of its own:
+     *  * SPLASH_MIN_VISIBLE_MS is only a *minimum*, so a fast start does not flicker;
+     *  * SPLASH_MAX_VISIBLE_MS is a hard stop. If TDLib never leaves Initializing
+     *    (no network, corrupt database, a client that silently died) the splash would
+     *    otherwise cover the app forever with no escape. After this long we hand over
+     *    to the normal UI, which truthfully shows "Starting..." and still lets the
+     *    user reach Settings.
      */
     var splashDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(auth) {
-        if (auth !is AuthState.Initializing) splashDone = true
+        if (auth !is AuthState.Initializing) {
+            // A short floor, so a warm start does not flash the splash for one frame.
+            delay(SPLASH_MIN_VISIBLE_MS)
+            splashDone = true
+        }
+    }
+    LaunchedEffect(Unit) {
+        // Safety net: never let a stuck TDLib client trap the user on the splash.
+        delay(SPLASH_MAX_VISIBLE_MS)
+        splashDone = true
     }
 
     if (!splashDone) {
@@ -160,8 +192,7 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                 is AuthState.Initializing -> "Starting Telegram…"
                 is AuthState.NotConfigured -> "Checking API credentials…"
                 else -> "Ready"
-            },
-            onFinished = { splashDone = true }
+            }
         )
         return
     }
