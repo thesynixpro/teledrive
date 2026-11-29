@@ -1488,7 +1488,7 @@ class TelegramSession(
         val content = Td.getObject(message, "content") ?: return null
         val kind = content.javaClass.simpleName.removePrefix("Message")
 
-        val media: Any? = when (kind) {
+        val media: Any = when (kind) {
             "Photo" -> content
             "Video" -> Td.getObject(content, "video")
             "Animation" -> Td.getObject(content, "animation")
@@ -1500,7 +1500,7 @@ class TelegramSession(
         // A Photo keeps its sizes as several resolutions of the same image, so the
         // largest one is used. Everything else has a single dedicated thumbnail.
         if (kind == "Photo") {
-            val sizes = Td.get(media, "sizes")
+            val sizes = Td.getObjectOrNull(media, "sizes")
             if (sizes is Array<*>) {
                 // Sizes are ordered smallest first, so the last entry is the largest.
                 val best = sizes.lastOrNull()?.let { Td.getObject(it, "photo") }
@@ -1510,8 +1510,8 @@ class TelegramSession(
 
         // Video, animation and video-note all expose `thumbnail`, which holds the
         // file under a field that TDLib has named differently across releases.
-        val holder = Td.getObject(media, "thumbnail")
-            ?: Td.getObject(media, "photoSize")
+        val attached = Td.getObjectOrNull(media, "thumbnail")
+        val holder = attached ?: Td.getObjectOrNull(media, "photoSize")
         val holderFile = holder?.let {
             Td.getObject(it, "file") ?: Td.getObject(it, "photo")
         }
@@ -1520,7 +1520,8 @@ class TelegramSession(
         }
 
         // Last resort: the blurred minithumbnail, which needs no download at all.
-        val mini = Td.get(media, "minithumbnail") ?: Td.get(content, "minithumbnail")
+        val mini = Td.getOrNull(media, "minithumbnail")
+            ?: Td.getOrNull(content, "minithumbnail")
         if (mini == null) return null
         return (Td.get(mini, "data") as? ByteArray)?.takeIf { it.isNotEmpty() }
     }
