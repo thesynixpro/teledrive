@@ -237,6 +237,16 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Where downloads are saved: the user's folder, or the app's private folder. */
+    fun setDownloadFolder(folderUri: String?, label: String? = null) {
+        repository.setDownloadFolder(folderUri, label)
+        _downloadFolder.value = label?.takeIf { folderUri != null }
+    }
+
+    /** Display name of the chosen download folder, or null for app storage. */
+    private val _downloadFolder = MutableStateFlow(repository.downloadFolderLabel())
+    val downloadFolder: StateFlow<String?> = _downloadFolder.asStateFlow()
+
     fun delete(entity: DriveFileEntity) {
         viewModelScope.launch {
             try {
