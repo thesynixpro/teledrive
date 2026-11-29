@@ -7,6 +7,7 @@ import android.util.Log
 import com.aprax.teledrive.data.local.DriveFileDao
 import com.aprax.teledrive.data.local.DriveFileEntity
 import com.aprax.teledrive.data.local.TransferDao
+import com.aprax.teledrive.data.local.TransferDirection
 import com.aprax.teledrive.data.local.TransferEntity
 import com.aprax.teledrive.data.local.TransferState
 import com.aprax.teledrive.data.telegram.AuthState
@@ -183,13 +184,20 @@ class DriveRepository(
     suspend fun clearFinishedTransfers() = transferDao.clearFinished()
 
     /**
-     * Retries a failed upload. The picked URI is persisted on the transfer, so this
-     * works even after an app restart as long as the URI grant is still valid.
+     * Retries a failed transfer. Uploads resume from the picked URI that is
+     * persisted on the transfer; downloads look their file up again by id so a
+     * failure on the Downloads tab is not a dead end.
      */
     suspend fun retryTransfer(transfer: TransferEntity, onTransferUpdate: (TransferEntity) -> Unit) {
-        val uri = transfer.sourceUri
-        if (transfer.direction == "UPLOAD" && uri != null) {
-            uploadDocument(Uri.parse(uri), encrypt = false, onTransferUpdate = onTransferUpdate)
+        when (transfer.direction) {
+            TransferDirection.UPLOAD -> {
+                val uri = transfer.sourceUri ?: return
+                uploadDocument(Uri.parse(uri), encrypt = false, onTransferUpdate = onTransferUpdate)
+            }
+            TransferDirection.DOWNLOAD -> {
+                val entity = transfer.driveFileId?.let { fileDao.findById(it) } ?: return
+                downloadFile(entity, onTransferUpdate)
+            }
         }
     }
 
