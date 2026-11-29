@@ -562,6 +562,13 @@ class TelegramSession(
     /**
      * Looks for a usable private channel. Called after login only; it never creates
      * anything, it just decides between "bind existing" and "ask the user".
+     *
+     * Detection order matters for repeated logins: a channel created by an earlier
+     * run of this app is reused automatically rather than a second one being made.
+     *  * the chat id remembered on this device, if the chat still exists;
+     *  * a private channel with exactly our title, found via the account's own
+     *    owned-channel list and a username/title search;
+     *  * otherwise the user is asked, and any similar channel is offered for reuse.
      */
     private suspend fun waitForStorage() {
         val storedId = prefs.getLong(PREF_STORAGE_CHAT_ID, 0L)
@@ -576,7 +583,99 @@ class TelegramSession(
                 prefs.edit().remove(PREF_STORAGE_CHAT_ID).apply()
             }
         }
+
+        // Nothing remembered (fresh install, new device, or the channel was deleted),
+        // so look for a channel this app created before and adopt it silently.
+        val adopted = runCatching { findOwnedStorageChannel() }.getOrNull()
+        if (adopted != null) {
+            Log.i(TAG, "Reusing existing storage channel ${adopted.chatId}")
+            bind(adopted.chatId, adopted.title)
+            return
+        }
+
         _storageState.value = StorageState.NeedsDecision(findChannels())
+    }
+
+    /**
+     * Set to the title of an existing channel that was reused instead of creating a
+     * duplicate; the UI surfaces it once and clears it.
+     */
+    private val reusedChannel = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    /** Emits a one-shot note when an existing channel was adopted rather than created. */
+    val reusedChannelNotice: kotlinx.coroutines.flow.StateFlow<String?> = reusedChannel
+
+    /** Clears [reusedChannelNotice] after the UI has shown it. */
+    fun acknowledgeReusedChannel() { reusedChannel.value = null }
+
+    /** Stores the binding in memory and on disk, in one place. */
+    private fun bind(chatId: Long, title: String) {
+        val safeTitle = title.ifBlank { STORAGE_TITLE }
+        prefs.edit()
+            .putLong(PREF_STORAGE_CHAT_ID, chatId)
+            .putString(PREF_STORAGE_TITLE, safeTitle)
+            .apply()
+        _storageState.value = StorageState.Ready(chatId, safeTitle)
+    }
+
+    /**
+     * A private channel owned by this account whose title is exactly [STORAGE_TITLE].
+     *
+     * `SearchChats` alone is not dependable: it can miss a channel that has no
+     * messages, and a newly created channel is empty. The owned-channel list is
+     * asked for explicitly, then a plain title search is used as the second net.
+     * Returns null when nothing matches, so the caller can ask the user instead of
+     * silently attaching to an unrelated channel.
+     */
+    private suspend fun findOwnedStorageChannel(): ChannelOption? {
+        val candidates = LinkedHashSet<Long>()
+
+        // Channels created through public usernames appear here; ours has none, but
+        // a channel the user happened to publish still shows up and is a valid match.
+        runCatching {
+            sendAs<TdApi.Chats>("GetCreatedPublicChats", "type" to Td.obj("PublicChatTypeHasUsername"))
+        }.onSuccess { chats -> chats.chatIds.forEach { candidates.add(it) } }
+
+        // Main net: search by the exact title, which finds private channels too.
+        runCatching { sendAs<TdApi.Chats>("SearchChats", "query" to STORAGE_TITLE, "limit" to 20) }
+            .onSuccess { chats -> chats.chatIds.forEach { candidates.add(it) } }
+
+        for (chatId in candidates) {
+            val chat = runCatching { sendAs<TdApi.Chat>("GetChat", "chatId" to chatId) }
+                .getOrNull() ?: continue
+            if (chat.title.orEmpty().trim() != STORAGE_TITLE) continue
+            val type = Td.getObject(chat, "type") ?: continue
+            if (type.javaClass.simpleName != "ChatTypeSupergroup") continue
+            if (!Td.getBool(type, "isChannel")) continue
+            if (!isOwnedChannel(type)) continue
+            if (Td.getBool(chat, "hasProtectedContent")) continue
+            return ChannelOption(
+                chatId = chatId,
+                title = chat.title.orEmpty(),
+                memberCount = Td.getInt(chat, "memberCount")
+            )
+        }
+        return null
+    }
+
+    /**
+     * True when the logged-in account administers the channel.
+     *
+     * Only our own channel may be adopted automatically: picking up someone else's
+     * channel with a coincidentally identical name would silently upload files into
+     * a place the user does not control.
+     */
+    private suspend fun isOwnedChannel(type: Any): Boolean {
+        val supergroupId = Td.getLong(type, "supergroupId")
+        if (supergroupId == 0L) return false
+        val info = runCatching {
+            sendAs<TdApi.Supergroup>("GetSupergroup", "supergroupId" to supergroupId)
+        }.getOrNull() ?: return false
+        val status = Td.getObject(info, "status") ?: return false
+        return when (status.javaClass.simpleName) {
+            "ChatMemberStatusCreator", "ChatMemberStatusAdministrator" -> true
+            else -> false
+        }
     }
 
     /** Searches the account for private channels that could already be the drive. */
@@ -607,16 +706,26 @@ class TelegramSession(
     /** Binds an existing channel the user picked. */
     suspend fun useExistingChannel(chatId: Long) {
         val chat = sendAs<TdApi.Chat>("GetChat", "chatId" to chatId)
-        val title = chat.title.orEmpty().ifBlank { STORAGE_TITLE }
-        prefs.edit().putLong(PREF_STORAGE_CHAT_ID, chatId).putString(PREF_STORAGE_TITLE, title).apply()
-        _storageState.value = StorageState.Ready(chatId, title)
+        bind(chatId, chat.title.orEmpty())
     }
 
     /**
-     * Creates the private storage channel. Only ever called after the user confirms
-     * in the UI — nothing is created implicitly during login.
+     * Returns the storage channel, creating it only when it does not exist yet.
+     *
+     * The user has already confirmed in the UI, but a channel from an earlier
+     * install may still be sitting on the account: creating a second one with the
+     * same name every time is exactly the duplicate this guards against. So the
+     * existing channel is looked up first and adopted; `CreateNewSupergroupChat`
+     * runs only when the lookup genuinely finds nothing.
      */
     suspend fun createStorageChannel(): Long {
+        findOwnedStorageChannel()?.let { existing ->
+            Log.i(TAG, "Channel ${existing.chatId} already exists, reusing it instead of creating")
+            bind(existing.chatId, existing.title)
+            reusedChannel.value = existing.title
+            return existing.chatId
+        }
+
         val chat = sendAs<TdApi.Chat>(
             "CreateNewSupergroupChat",
             "title" to STORAGE_TITLE,
@@ -627,8 +736,7 @@ class TelegramSession(
             "messageAutoDeleteTime" to 0,
             "forImport" to false
         )
-        prefs.edit().putLong(PREF_STORAGE_CHAT_ID, chat.id).putString(PREF_STORAGE_TITLE, chat.title.orEmpty()).apply()
-        _storageState.value = StorageState.Ready(chat.id, chat.title.orEmpty().ifBlank { STORAGE_TITLE })
+        bind(chat.id, chat.title.orEmpty())
         return chat.id
     }
 
