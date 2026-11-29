@@ -12,17 +12,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +46,7 @@ import com.aprax.teledrive.data.telegram.StorageState
 import com.aprax.teledrive.data.telegram.TelegramSession
 import com.aprax.teledrive.security.TelegramCredentials
 import com.aprax.teledrive.ui.theme.extended
+import com.aprax.teledrive.update.UpdateState
 
 @Composable
 fun TransfersRoute(
@@ -89,49 +85,47 @@ private fun TransferRow(
     val fraction = if (transfer.totalBytes > 0)
         (transfer.bytesTransferred.toFloat() / transfer.totalBytes).coerceIn(0f, 1f) else 0f
 
-    AppCard(Modifier.padding(vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                if (isUpload) Icons.Default.Upload else Icons.Default.Download,
-                null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(transfer.fileName, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    stateLabel(transfer),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = when (transfer.state) {
-                        TransferState.FAILED -> MaterialTheme.colorScheme.error
-                        TransferState.COMPLETED -> MaterialTheme.extended.success
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
+    Column(Modifier.padding(vertical = 4.dp)) {
+        DriveListRow(
+            kind = fileKindOf(transfer.fileName, ""),
+            title = transfer.fileName,
+            subtitle = stateLabel(transfer),
+            trailing = {
+                when {
+                    running -> TextButton(onClick = { onCancel(transfer) }) { Text("Cancel") }
+                    transfer.state == TransferState.FAILED -> TextButton(onClick = { onRetry(transfer) }) { Text("Retry") }
+                    transfer.state == TransferState.COMPLETED -> Icon(
+                        Icons.Default.CheckCircle,
+                        contentDescription = "Completed",
+                        tint = MaterialTheme.extended.success,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
-            if (running) {
-                TextButton(onClick = { onCancel(transfer) }) { Text("Cancel") }
-            } else if (transfer.state == TransferState.FAILED && isUpload) {
-                TextButton(onClick = { onRetry(transfer) }) { Text("Retry") }
-            }
-        }
+        )
         if (running && transfer.totalBytes > 0) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             LinearProgressIndicator(
                 progress = { fraction },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().padding(start = 56.dp),
+                color = if (isUpload) MaterialTheme.colorScheme.primary else MaterialTheme.extended.success
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 "${formatBytes(transfer.bytesTransferred)} / ${formatBytes(transfer.totalBytes)}",
+                modifier = Modifier.padding(start = 56.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         transfer.errorMessage?.takeIf { transfer.state == TransferState.FAILED }?.let {
             Spacer(Modifier.height(4.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(
+                it,
+                modifier = Modifier.padding(start = 56.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
         }
     }
 }
@@ -156,20 +150,15 @@ fun RecentRoute(recent: List<DriveFileEntity>, onOpen: () -> Unit) {
             item { EmptyState("Nothing here yet", "Your recent files will appear here.", Icons.Default.History) }
         } else {
             items(recent) { file ->
-                AppCard(Modifier.padding(vertical = 4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Description, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(file.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${formatBytes(file.sizeBytes)} · ${formatRelative(file.updatedAt)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                DriveListRow(
+                    kind = fileKindOf(file.name, file.mimeType),
+                    title = file.name,
+                    subtitle = "${formatBytes(file.sizeBytes)} · ${formatRelative(file.updatedAt)}"
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 56.dp),
+                    color = MaterialTheme.extended.divider
+                )
             }
             item {
                 Spacer(Modifier.height(12.dp))
@@ -199,7 +188,13 @@ fun SettingsRoute(
     maskedApiHash: String,
     credentialsError: String?,
     onSaveCredentials: (String, String) -> Unit,
-    onClearCredentials: () -> Unit
+    onClearCredentials: () -> Unit,
+    appVersionName: String,
+    appVersionCode: Int,
+    updateState: UpdateState,
+    onCheckUpdate: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: (java.io.File) -> Unit
 ) {
     var confirmLogout by remember { mutableStateOf(false) }
     // Re-evaluated when credentials appear/disappear, so saving a pair swaps the
@@ -300,6 +295,84 @@ fun SettingsRoute(
                     if (credentialsAvailable) {
                         Spacer(Modifier.height(2.dp))
                         CredentialsEditToggle(editing = true, onToggle = { editingCredentials = false })
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        item {
+            AppCard {
+                SectionTitle("App update")
+                Spacer(Modifier.height(6.dp))
+                InfoRow("Installed version", "$appVersionName ($appVersionCode)")
+                Spacer(Modifier.height(6.dp))
+                when (updateState) {
+                    is UpdateState.Checking -> Text(
+                        "Checking for updates…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    is UpdateState.UpToDate -> Text(
+                        "You are on the latest version.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    is UpdateState.Available -> {
+                        Text(
+                            "Version ${updateState.info.tagName} is available.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = onDownloadUpdate, modifier = Modifier.fillMaxWidth()) {
+                            Text("Download ${updateState.info.tagName}")
+                        }
+                    }
+
+                    is UpdateState.Downloading -> Text(
+                        "Downloading the update… it keeps running in the background.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    is UpdateState.ReadyToInstall -> {
+                        Text(
+                            "Downloaded. Installing replaces this app in place — your files, " +
+                                "session and credentials are kept.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { onInstallUpdate(updateState.apk) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Install update") }
+                    }
+
+                    is UpdateState.Failed -> Text(
+                        updateState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+
+                    else -> Text(
+                        "Android installs a new build over this one, so nothing has to be " +
+                            "uninstalled. Your session and files stay in place.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (updateState !is UpdateState.Downloading) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            when (updateState) {
+                                is UpdateState.Checking -> "Checking…"
+                                else -> "Check for updates"
+                            }
+                        )
                     }
                 }
             }
