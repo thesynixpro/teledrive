@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import com.aprax.teledrive.data.telegram.AuthState
 import com.aprax.teledrive.data.telegram.StorageState
 import com.aprax.teledrive.update.ApkUpdater
@@ -67,6 +69,7 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     var selected by remember { mutableStateOf(Tab.Home) }
     var encryptUploads by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     val auth by vm.authState.collectAsStateWithLifecycle()
@@ -85,6 +88,7 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     val apiIdInUse by vm.apiIdInUse.collectAsStateWithLifecycle()
     val maskedApiHash by vm.maskedApiHash.collectAsStateWithLifecycle()
     val credentialsError by vm.credentialsError.collectAsStateWithLifecycle()
+    val downloadFolder by vm.downloadFolder.collectAsStateWithLifecycle()
 
     // The updater owns its own state machine; the UI only reads it.
     val updater = remember { ApkUpdater(context) }
@@ -112,6 +116,26 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
             }
             vm.upload(uri, encryptUploads)
             selected = Tab.Transfers
+        }
+    }
+
+    // Folder picker for the download location. The tree permission must be taken
+    // explicitly, otherwise the grant dies with the process and later downloads
+    // could no longer write into the chosen folder.
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val granted = runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }.isSuccess
+            if (granted) {
+                vm.setDownloadFolder(uri.toString(), folderLabel(uri))
+            } else {
+                scope.launch { snackbar.showSnackbar("Could not keep access to that folder") }
+            }
+            selected = Tab.Settings
         }
     }
 
@@ -252,9 +276,26 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     },
                     onInstallUpdate = { updater.install(it) },
                     onCancelUpdate = { updater.cancelDownload() },
-                    onOpenInstallSettings = { updater.openInstallSettings() }
+                    onOpenInstallSettings = { updater.openInstallSettings() },
+                    downloadFolder = downloadFolder,
+                    onPickDownloadFolder = { folderPicker.launch(null) },
+                    onClearDownloadFolder = { vm.setDownloadFolder(null) }
                 )
             }
         }
     }
+}
+
+/**
+ * Friendly name for a picked folder URI.
+ *
+ * SAF tree URIs look like `content://com.android.externalstorage.documents/tree/primary%3ADownload`,
+ * so the last path segment is decoded and its `primary:` prefix dropped to show
+ * `Download` instead. Falls back to the raw URI if nothing better is available.
+ */
+private fun folderLabel(uri: android.net.Uri): String {
+    val segment = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+    val decoded = runCatching { android.net.Uri.decode(segment) }.getOrDefault(segment)
+    val friendly = decoded.substringAfterLast(':').ifBlank { decoded }
+    return friendly.ifBlank { uri.toString() }
 }
