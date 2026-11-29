@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
@@ -93,10 +97,29 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     // Non-null while the preview dialog is open. Kept here (not inside a route) so
     // it survives tab switches and both Home and My Drive can open it.
     var previewFile by remember { mutableStateOf<com.aprax.teledrive.data.local.DriveFileEntity?>(null) }
+    // Telegram's thumbnail for the file being previewed, loaded without downloading
+    // it. Null means "none available (yet)" — the dialog says so rather than guessing.
+    val thumbnailState by vm.thumbnail.collectAsStateWithLifecycle()
+    var thumbnailLoading by remember { mutableStateOf(false) }
 
     // The updater owns its own state machine; the UI only reads it.
     val updater = remember { ApkUpdater(context) }
     val updateState by updater.state.collectAsStateWithLifecycle()
+
+    // Whether Android will currently let this app hand an APK to the installer.
+    // Re-read on every resume: the user grants "install unknown apps" on a different
+    // screen, so a value cached when the card first composed would be stale.
+    var canInstallUpdates by remember { mutableStateOf(updater.canInstallPackages()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canInstallUpdates = updater.canInstallPackages()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Show the masked values as soon as they are read from the encrypted store.
     LaunchedEffect(Unit) { vm.refreshCredentials() }
@@ -285,9 +308,31 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     onDownloadUpdate = {
                         (updateState as? UpdateState.Available)?.let { updater.download(it.info) }
                     },
-                    onInstallUpdate = { updater.install(it) },
+                    onInstallUpdate = { apk ->
+                        // Android 8+ refuses an install from an app that has not been
+                        // granted "install unknown apps", and the refusal looks like a
+                        // generic "can't open file". Ask first, explain, and let the
+                        // user come back and tap again — the APK stays downloaded.
+                        if (updater.canInstallPackages()) {
+                            runCatching { updater.install(apk) }.onFailure {
+                                scope.launch {
+                                    snackbar.showSnackbar(
+                                        it.message ?: "Could not open the installer"
+                                    )
+                                }
+                            }
+                        } else {
+                            updater.openInstallSettings()
+                            scope.launch {
+                                snackbar.showSnackbar(
+                                    "Allow \"Install unknown apps\" for TeleDrive, then tap Install update again."
+                                )
+                            }
+                        }
+                    },
                     onCancelUpdate = { updater.cancelDownload() },
                     onOpenInstallSettings = { updater.openInstallSettings() },
+                    canInstallUpdates = canInstallUpdates,
                     downloadFolder = downloadFolder,
                     onPickDownloadFolder = { folderPicker.launch(null) },
                     onClearDownloadFolder = { vm.setDownloadFolder(null) }
@@ -305,16 +350,29 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
         LaunchedEffect(showing.id, live) {
             if (live == null) previewFile = null
         }
+        // The online preview: Telegram's thumbnail, fetched without downloading the
+        // file. Restarted only when a different file is opened.
+        LaunchedEffect(showing.id) {
+            thumbnailLoading = true
+            vm.loadThumbnail(showing)
+            // loadThumbnail never throws, but a missing thumbnail must still clear
+            // the spinner, so the flag is reset here rather than inside the VM.
+            thumbnailLoading = false
+        }
         // A download started from this tab must become visible when it finishes, so the
         // on-disk copy is re-resolved every time a transfer for this file completes.
         val completed = transfers.count {
             it.driveFileId == showing.id && it.state == TransferState.COMPLETED
         }
         val local = remember(live?.name, completed) { live?.let { vm.localCopy(it) } }
+        // Only trust a cached thumbnail that belongs to this exact file.
+        val thumbnail = thumbnailState?.takeIf { it.first == showing.id }?.second
         if (live != null) {
             PreviewDialog(
                 file = live,
                 localCopy = local,
+                thumbnail = thumbnail,
+                loadingThumbnail = thumbnailLoading && thumbnail == null,
                 onDownload = { vm.download(live) },
                 onOpenExternally = { local?.let { vm.openExternally(it) } },
                 onDismiss = { previewFile = null }
