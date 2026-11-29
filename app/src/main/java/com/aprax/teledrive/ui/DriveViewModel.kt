@@ -211,6 +211,14 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
         repository.useExistingChannel(chatId)
     }
 
+    /**
+     * Set when an existing channel was reused instead of a duplicate being created,
+     * so the UI can say so once instead of the user wondering what happened.
+     */
+    val reusedChannelNotice: StateFlow<String?> get() = repository.reusedChannelNotice
+
+    fun acknowledgeReusedChannel() = repository.acknowledgeReusedChannel()
+
     // --------------------------------------------------------------- transfers
 
     fun upload(uri: Uri, encrypt: Boolean) {
