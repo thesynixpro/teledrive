@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import com.aprax.teledrive.data.local.TransferState
 import com.aprax.teledrive.data.telegram.AuthState
 import com.aprax.teledrive.data.telegram.StorageState
 import com.aprax.teledrive.update.ApkUpdater
@@ -239,7 +240,8 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     onDelete = vm::delete,
                     onRename = vm::rename,
                     onDownloadMany = { list -> vm.downloadMany(list); selected = Tab.Transfers },
-                    onDeleteMany = vm::deleteMany
+                    onDeleteMany = vm::deleteMany,
+                    transfers = transfers
                 )
                 Tab.Transfers -> TransfersRoute(
                     transfers = transfers,
@@ -304,18 +306,17 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
         LaunchedEffect(showing.id, live) {
             if (live == null) previewFile = null
         }
-        val local = remember(live?.updatedAt, live?.name) {
-            live?.let { vm.localCopy(it) }
+        // A download started from this tab must become visible when it finishes, so the
+        // on-disk copy is re-resolved every time a transfer for this file completes.
+        val completed = transfers.count {
+            it.driveFileId == showing.id && it.state == TransferState.COMPLETED
         }
+        val local = remember(live?.name, completed) { live?.let { vm.localCopy(it) } }
         if (live != null) {
             PreviewDialog(
                 file = live,
                 localCopy = local,
-                onDownload = {
-                    previewFile = null
-                    vm.download(live)
-                    selected = Tab.Transfers
-                },
+                onDownload = { vm.download(live) },
                 onOpenExternally = { local?.let { vm.openExternally(it) } },
                 onDismiss = { previewFile = null }
             )
