@@ -3,20 +3,27 @@ package com.aprax.teledrive.ui
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -25,29 +32,36 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aprax.teledrive.data.telegram.AuthState
 import com.aprax.teledrive.data.telegram.StorageState
+import com.aprax.teledrive.update.ApkUpdater
+import com.aprax.teledrive.update.UpdateState
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Default.Home),
-    Files("Files", Icons.Default.Folder),
+    Files("My Drive", Icons.Default.Folder),
     Transfers("Transfers", Icons.Default.SwapVert),
     Recent("Recent", Icons.Default.History),
     Settings("Settings", Icons.Default.Settings)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     var selected by remember { mutableStateOf(Tab.Home) }
@@ -71,6 +85,10 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     val apiIdInUse by vm.apiIdInUse.collectAsStateWithLifecycle()
     val maskedApiHash by vm.maskedApiHash.collectAsStateWithLifecycle()
     val credentialsError by vm.credentialsError.collectAsStateWithLifecycle()
+
+    // The updater owns its own state machine; the UI only reads it.
+    val updater = remember { ApkUpdater(context) }
+    val updateState by updater.state.collectAsStateWithLifecycle()
 
     // Show the masked values as soon as they are read from the encrypted store.
     LaunchedEffect(Unit) { vm.refreshCredentials() }
@@ -100,8 +118,47 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .background(MaterialTheme.colorScheme.primary, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.CloudUpload,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(selected.label, fontWeight = FontWeight.Medium)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                )
+            )
+        },
+        floatingActionButton = {
+            val uploadReady = auth is AuthState.Ready && storage is StorageState.Ready
+            if (uploadReady && (selected == Tab.Home || selected == Tab.Files)) {
+                ExtendedFloatingActionButton(
+                    onClick = { uploadPicker.launch(arrayOf("*/*")) },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text("Upload") }
+                )
+            }
+        },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 Tab.entries.forEach { tab ->
                     NavigationBarItem(
                         selected = selected == tab,
@@ -111,19 +168,9 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     )
                 }
             }
-        },
-        floatingActionButton = {
-            val uploadReady = auth is AuthState.Ready && storage is StorageState.Ready
-            if (uploadReady && (selected == Tab.Home || selected == Tab.Files)) {
-                FloatingActionButton(
-                    onClick = { uploadPicker.launch(arrayOf("*/*")) },
-                    containerColor = MaterialTheme.colorScheme.primary
-                ) { Icon(Icons.Default.CloudUpload, contentDescription = "Upload a file") }
-            }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
-            Spacer(Modifier.height(16.dp))
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             when (selected) {
                 Tab.Home -> HomeRoute(
                     auth = auth,
@@ -195,7 +242,15 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     onClearCredentials = {
                         vm.clearCredentialsError()
                         vm.clearCredentials()
-                    }
+                    },
+                    appVersionName = vm.appVersionName,
+                    appVersionCode = vm.appVersionCode,
+                    updateState = updateState,
+                    onCheckUpdate = { updater.checkForUpdate() },
+                    onDownloadUpdate = {
+                        (updateState as? UpdateState.Available)?.let { updater.download(it.info) }
+                    },
+                    onInstallUpdate = { updater.install(it) }
                 )
             }
         }
