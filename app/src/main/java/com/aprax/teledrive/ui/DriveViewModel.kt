@@ -328,6 +328,14 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
     /** The most recently loaded thumbnail plus the file id it belongs to. */
     val thumbnail: StateFlow<Pair<String, ByteArray>?> = _thumbnail.asStateFlow()
 
+    private val _thumbnailLoading = MutableStateFlow(false)
+
+    /** True while a thumbnail fetch for the current file is in flight. */
+    val thumbnailLoading: StateFlow<Boolean> = _thumbnailLoading.asStateFlow()
+
+    /** Files whose thumbnail is being fetched right now, so a re-open cannot double-fetch. */
+    private val thumbnailsInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** A copy of [entity] already on this device, or null when it must download. */
     fun localCopy(entity: DriveFileEntity): java.io.File? =
         runCatching { repository.localCopyOf(entity) }.getOrNull()
@@ -343,15 +351,25 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
         val cached = thumbnailCache[entity.id]
         if (cached != null) {
             _thumbnail.value = entity.id to cached
+            _thumbnailLoading.value = false
             return
         }
+        if (!thumbnailsInFlight.add(entity.id)) return
+        _thumbnailLoading.value = true
         viewModelScope.launch {
-            val bytes = repository.thumbnailOf(entity)
-            if (bytes != null && bytes.isNotEmpty()) {
-                thumbnailCache[entity.id] = bytes
-                _thumbnail.value = entity.id to bytes
-            } else {
-                _thumbnail.value = null
+            try {
+                val bytes = repository.thumbnailOf(entity)
+                if (bytes != null && bytes.isNotEmpty()) {
+                    thumbnailCache[entity.id] = bytes
+                    _thumbnail.value = entity.id to bytes
+                } else {
+                    // Clearing rather than leaving the previous file's picture keeps
+                    // the dialog from showing one file's preview under another name.
+                    _thumbnail.value = null
+                }
+            } finally {
+                thumbnailsInFlight.remove(entity.id)
+                _thumbnailLoading.value = false
             }
         }
     }
