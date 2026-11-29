@@ -291,6 +291,9 @@ class TelegramSession(
         downloadWaiters.values.forEach { it.cancel() }
         downloadWaiters.clear()
         downloadFileIds.clear()
+        messageIdWaiters.values.forEach { it.cancel() }
+        messageIdWaiters.clear()
+        settledMessageIds.clear()
         uploadPathIndex.clear()
         uploadFileIds.clear()
         running.clear()
@@ -353,8 +356,50 @@ class TelegramSession(
             is TdApi.UpdateAuthorizationState -> handleAuth(update.authorizationState)
             is TdApi.UpdateConnectionState -> handleConnection(update.state)
             is TdApi.UpdateFile -> handleFile(update.file)
+            is TdApi.UpdateMessageSendSucceeded -> handleMessageSent(update)
+            is TdApi.UpdateMessageSendFailed -> handleMessageFailed(update)
             else -> Unit
         }
+    }
+
+    /**
+     * Records the permanent id of a message that just finished sending.
+     *
+     * Everything we send is a document, so the id swap is the only thing needed;
+     * the caption written at send time is already final.
+     */
+    private fun handleMessageSent(update: TdApi.UpdateMessageSendSucceeded) {
+        val temporary = Td.getLong(update, "oldMessageId")
+        val permanent = Td.getLong(update.message, "id")
+        if (temporary == 0L || permanent == 0L) return
+        settledMessageIds[temporary] = permanent
+        messageIdWaiters.remove(temporary)?.complete(permanent)
+    }
+
+    /** Fails any waiters for a message Telegram refused to accept. */
+    private fun handleMessageFailed(update: TdApi.UpdateMessageSendFailed) {
+        val temporary = Td.getLong(update, "oldMessageId")
+        val error = Td.getObject(update, "error")
+        val text = error?.let { Td.getString(it, "message") }.orEmpty().ifBlank { "send failed" }
+        messageIdWaiters.remove(temporary)?.completeExceptionally(
+            TdException(error?.let { Td.getInt(it, "code") } ?: 400, text)
+        )
+    }
+
+    /**
+     * Waits for the permanent id of a just-sent message.
+     *
+     * TDLib always assigns a temporary id first and swaps it once the upload is
+     * done. Falling back to [temporary] is only a safety net: persisting a
+     * temporary id makes the reply unfetchable later.
+     */
+    private suspend fun awaitMessageId(temporary: Long, timeoutMs: Long): Long {
+        settledMessageIds.remove(temporary)?.let { return it }
+        val waiter = kotlinx.coroutines.CompletableDeferred<Long>()
+        messageIdWaiters[temporary] = waiter
+        @Suppress("UNCHECKED_CAST")
+        return withTimeoutOrNull(timeoutMs) { waiter.await() }
+            ?: temporary
     }
 
     private fun handleConnection(state: TdApi.ConnectionState) {
@@ -589,6 +634,18 @@ class TelegramSession(
     /** fileId -> transfer id, for download progress. */
     private val downloadFileIds = ConcurrentHashMap<Int, String>()
 
+    /**
+     * Temporary message id -> waiter for the permanent id.
+     *
+     * `SendMessage` answers immediately with a *temporary* id while the file is
+     * still uploading; the permanent id only arrives later, in
+     * `updateMessageSendSucceeded`. Storing the temporary id makes every later
+     * `getMessage` fail, which surfaced as "Storage manifest is missing".
+     */
+    private val messageIdWaiters = ConcurrentHashMap<Long, kotlinx.coroutines.CompletableDeferred<Long>>()
+    /** Temporary id -> permanent id, for updates that arrive before a waiter exists. */
+    private val settledMessageIds = ConcurrentHashMap<Long, Long>()
+
     private fun handleFile(file: TdApi.File) {
         val local = Td.getObject(file, "local") ?: return
         val remote = Td.getObject(file, "remote")
@@ -704,7 +761,8 @@ class TelegramSession(
                 if (cancelledTransfers.containsKey(transferId)) throw TransferCancelledException()
                 val part = parts[index]
                 uploadPathIndex[part.absolutePath] = transferId
-                val caption = if (index == 0) headerCaption else ChunkManifest.encodePart(index, sha256(part))
+                val caption = if (index == 0) headerCaption
+                    else ChunkManifest.encodePart(index, sha256(part), fileId)
                 val message = sendAs<TdApi.Message>(
                     "SendMessage",
                     "chatId" to chatId,
@@ -714,7 +772,9 @@ class TelegramSession(
                     "replyMarkup" to null,
                     "inputMessageContent" to inputDocument(part, mimeType, caption)
                 )
-                messageIds[index] = message.id
+                // The id returned above is temporary while the document uploads;
+                // only the id from updateMessageSendSucceeded can be fetched later.
+                messageIds[index] = awaitMessageId(message.id, SEND_TIMEOUT_MS)
                 emitProgress(transferId, name, TransferDirection.UPLOAD, (index + 1).toLong(), parts.size.toLong())
             }
 
@@ -936,39 +996,110 @@ class TelegramSession(
      *
      * The header (name, size, plaintext hash, encryption flag) comes from part 0's
      * caption; the ordered message ids come from the Room index; and each part's
-     * own hash is read back from its own caption. Nothing is guessed.
+     * own hash is read back from its own caption.
+     *
+     * A stored id can be unusable (older builds persisted temporary ids, and
+     * messages can be deleted by hand). When part 0 cannot be fetched the channel
+     * is rescanned, which recovers the ids from the captions themselves.
      */
     private suspend fun readManifest(entity: DriveFileEntity): ChunkManifest? {
         val ids = entity.telegramMessageIds.split(",").mapNotNull { it.trim().toLongOrNull() }
-        if (ids.isEmpty()) return null
-
-        val first = runCatching { sendAs<TdApi.Message>("GetMessage", "chatId" to entity.telegramChatId, "messageId" to ids.first()) }
-            .getOrNull() ?: return null
-        val headerCaption = messageCaption(Td.getObject(first, "content") ?: return null)
-        val header = ChunkManifest.parseHeader(headerCaption) ?: return null
-
-        val parts = ArrayList<ChunkManifest.Part>(ids.size)
-        for (index in ids.indices) {
-            val messageId = ids[index]
-            if (index == 0) {
-                parts.add(ChunkManifest.Part(0, messageId, 0L, ""))
-                continue
-            }
-            val message = runCatching { sendAs<TdApi.Message>("GetMessage", "chatId" to entity.telegramChatId, "messageId" to messageId) }
-                .getOrNull() ?: continue
-            val content = Td.getObject(message, "content") ?: continue
-            val marker = ChunkManifest.parsePart(messageCaption(content))
-            parts.add(
-                ChunkManifest.Part(
-                    index = index,
-                    messageId = messageId,
-                    size = 0L,
-                    sha256 = marker?.takeIf { it.first == index }?.second.orEmpty()
+        val header = fetchHeader(entity.telegramChatId, ids.firstOrNull())
+        if (header != null && ids.isNotEmpty()) {
+            val parts = ArrayList<ChunkManifest.Part>(ids.size)
+            for (index in ids.indices) {
+                val messageId = ids[index]
+                if (index == 0) {
+                    parts.add(ChunkManifest.Part(0, messageId, 0L, ""))
+                    continue
+                }
+                val message = runCatching {
+                    sendAs<TdApi.Message>("GetMessage", "chatId" to entity.telegramChatId, "messageId" to messageId)
+                }.getOrNull() ?: continue
+                val content = Td.getObject(message, "content") ?: continue
+                val marker = ChunkManifest.parsePartMarker(messageCaption(content))
+                parts.add(
+                    ChunkManifest.Part(
+                        index = index,
+                        messageId = messageId,
+                        size = 0L,
+                        sha256 = marker?.takeIf { it.index == index }?.sha256.orEmpty()
+                    )
                 )
-            )
+            }
+            if (parts.isNotEmpty()) return header.copy(parts = parts, partCount = parts.size)
         }
-        if (parts.isEmpty()) return null
-        return header.copy(parts = parts, partCount = parts.size)
+
+        // The stored ids are gone: rebuild them from the channel history.
+        return rescanChannel(entity)
+    }
+
+    /** Reads and parses the header caption of one message, or null. */
+    private suspend fun fetchHeader(chatId: Long, messageId: Long?): ChunkManifest? {
+        if (messageId == null || messageId == 0L) return null
+        val message = runCatching {
+            sendAs<TdApi.Message>("GetMessage", "chatId" to chatId, "messageId" to messageId)
+        }.getOrNull() ?: return null
+        val content = Td.getObject(message, "content") ?: return null
+        return ChunkManifest.parseHeader(messageCaption(content))
+    }
+
+    /**
+     * Rebuilds a manifest by scanning recent channel history.
+     *
+     * Matching is by [ChunkManifest.fileId], which part 0 carries in its header and
+     * every later part carries in its own caption marker. This is the last-resort
+     * path that keeps an uploaded file downloadable even when the Room index lost
+     * its ids entirely.
+     */
+    private suspend fun rescanChannel(entity: DriveFileEntity): ChunkManifest? {
+        val found = LinkedHashMap<Int, Long>()
+        var header: ChunkManifest? = null
+        var fromMessageId = 0L
+        var guard = 0
+
+        while (guard++ < RESCAN_PAGES) {
+            val history = runCatching {
+                sendAs<TdApi.Messages>(
+                    "GetChatHistory",
+                    "chatId" to entity.telegramChatId,
+                    "fromMessageId" to fromMessageId,
+                    "offset" to 0,
+                    "limit" to RESCAN_PAGE_SIZE,
+                    "onlyLocal" to false
+                )
+            }.getOrNull() ?: break
+
+            val messages = (Td.get(history, "messages") as? Array<*>) ?: break
+            if (messages.isEmpty()) break
+
+            for (raw in messages) {
+                val message = raw as? TdApi.Message ?: continue
+                val content = Td.getObject(message, "content") ?: continue
+                val caption = messageCaption(content)
+                if (header == null) {
+                    val candidate = ChunkManifest.parseHeader(caption)
+                    if (candidate != null && candidate.fileId == entity.id) {
+                        header = candidate
+                        found[0] = message.id
+                        continue
+                    }
+                }
+                val marker = ChunkManifest.parsePartMarker(caption)
+                if (marker != null && marker.fileId == entity.id) found[marker.index] = message.id
+            }
+
+            // History is returned newest first, so keep paging back until exhausted.
+            fromMessageId = (messages.lastOrNull() as? TdApi.Message)?.id ?: break
+            if (messages.size < RESCAN_PAGE_SIZE) break
+        }
+
+        val known = header ?: return null
+        if (found.isEmpty()) return null
+        val ordered = found.toSortedMap().map { (index, messageId) ->
+            ChunkManifest.Part(index, messageId, 0L, "")
+        }
+        return known.copy(parts = ordered, partCount = ordered.size)
     }
 
     private fun messageCaption(content: Any): String? {
@@ -1229,6 +1360,18 @@ class TelegramSession(
         private const val PREF_PHONE = "auth_phone"
         private const val DEFAULT_BUFFER = 1 shl 20 // 1 MiB
         private const val DOWNLOAD_TIMEOUT_MS = 30L * 60 * 1000
+
+        /**
+         * How long to wait for the permanent id of a sent message. The document
+         * has already uploaded by the time Telegram assigns it, so this only needs
+         * to cover the server round-trip.
+         */
+        private const val SEND_TIMEOUT_MS = 2L * 60 * 1000
+
+        /** How many history pages to walk when rebuilding a lost manifest. */
+        private const val RESCAN_PAGES = 20
+        /** Messages per history page; 100 is TDLib's maximum. */
+        private const val RESCAN_PAGE_SIZE = 100
 
         /** Files up to this size are a single Telegram message. */
         private const val CHUNK_THRESHOLD = 1_500L * 1024 * 1024
