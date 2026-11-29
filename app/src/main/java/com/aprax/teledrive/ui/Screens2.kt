@@ -203,6 +203,7 @@ fun SettingsRoute(
     onInstallUpdate: (java.io.File) -> Unit,
     onCancelUpdate: () -> Unit,
     onOpenInstallSettings: () -> Unit,
+    canInstallUpdates: Boolean,
     downloadFolder: String?,
     onPickDownloadFolder: () -> Unit,
     onClearDownloadFolder: () -> Unit
@@ -390,12 +391,34 @@ fun SettingsRoute(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(8.dp))
+                        if (!canInstallUpdates) {
+                            // The install cannot succeed yet, so the permission step is
+                            // shown *first* instead of letting the user tap Install and
+                            // hit a silent failure at the system prompt.
+                            Text(
+                                "Android needs permission before TeleDrive can install the " +
+                                    "update. Tap Allow, turn on \"Allow from this source\", " +
+                                    "then come back and press Install update.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = onOpenInstallSettings,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Allow installs from this app") }
+                            Spacer(Modifier.height(4.dp))
+                        }
                         Button(
                             onClick = { onInstallUpdate(updateState.apk) },
+                            enabled = canInstallUpdates,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Install update") }
-                        TextButton(onClick = onOpenInstallSettings, modifier = Modifier.fillMaxWidth()) {
-                            Text("Allow installs from this app")
+                        if (canInstallUpdates) {
+                            TextButton(
+                                onClick = onOpenInstallSettings,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Install permission settings") }
                         }
                     }
 
