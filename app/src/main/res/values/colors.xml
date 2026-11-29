@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="background">#F6F8FB</color>
+    <!-- Splash: the same white the Compose splash paints, so the hand-off from the
+         window background to the first frame is invisible. -->
+    <color name="splash_background">#FFFFFF</color>
+    <color name="splash_accent">#0B57D0</color>
 </resources>
