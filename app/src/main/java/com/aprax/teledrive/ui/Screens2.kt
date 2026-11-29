@@ -112,7 +112,8 @@ private fun TransferRow(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "${formatBytes(transfer.bytesTransferred)} / ${formatBytes(transfer.totalBytes)}",
+                "${formatBytes(transfer.bytesTransferred)} / ${formatBytes(transfer.totalBytes)}" +
+                    "  ·  ${(fraction * 100).toInt()}%",
                 modifier = Modifier.padding(start = 56.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -196,7 +197,10 @@ fun SettingsRoute(
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: (java.io.File) -> Unit,
     onCancelUpdate: () -> Unit,
-    onOpenInstallSettings: () -> Unit
+    onOpenInstallSettings: () -> Unit,
+    downloadFolder: String?,
+    onPickDownloadFolder: () -> Unit,
+    onClearDownloadFolder: () -> Unit
 ) {
     var confirmLogout by remember { mutableStateOf(false) }
     // Re-evaluated when credentials appear/disappear, so saving a pair swaps the
@@ -216,6 +220,34 @@ fun SettingsRoute(
                 InfoRow("Name", profileName ?: "—")
                 InfoRow("Phone", profilePhone?.takeIf { it.isNotBlank() } ?: "—")
                 InfoRow("Network", connection.label)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        item {
+            AppCard {
+                SectionTitle("Downloads")
+                Spacer(Modifier.height(6.dp))
+                InfoRow("Save to", downloadFolder ?: "App storage")
+                Text(
+                    if (downloadFolder == null) {
+                        "Finished files go to this app's private folder. Pick a folder to " +
+                            "get copies somewhere easier to find."
+                    } else {
+                        "Finished files are copied here, inside your chosen folder."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = onPickDownloadFolder) {
+                        Text(if (downloadFolder == null) "Choose folder" else "Change folder")
+                    }
+                    if (downloadFolder != null) {
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(onClick = onClearDownloadFolder) { Text("Reset") }
+                    }
+                }
             }
             Spacer(Modifier.height(12.dp))
         }
