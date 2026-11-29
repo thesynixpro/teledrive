@@ -23,6 +23,13 @@ Telegram TDLib. Files are stored as documents inside a private Telegram channel.
   Android Keystore, so a file never leaves the device unencrypted when enabled.
 - **Room** indexes every file and transfer, so the library and transfer list survive
   process death.
+- **Google-Drive-style interface**: an always-light Material 3 theme with Google's
+  blue accent, a rounded pill search bar and All / Files / Images / Videos filter
+  chips on *My Drive*, and list rows with colour-coded circular file-type avatars.
+- **In-app updates**: *Settings → App update* checks the project's GitHub Releases,
+  downloads the newest APK and hands it to the system installer. The update installs
+  over the current app in place — no uninstall — because every release is signed with
+  the same cached keystore. The user still confirms the install in Android's prompt.
 - The home connection indicator reflects TDLib's live `updateConnectionState`; it
   never shows "Connected" unless TDLib is actually connected and authorized.
 
@@ -88,6 +95,11 @@ then creates a GitHub Release with the APK attached.
 A green build proves the code compiles; it does **not** prove the Telegram login
 works. That requires a real account and working API credentials, entered in the app
 or supplied at build time.
+
+Every release is signed with a keystore that CI creates once and caches, so a newer
+APK installs as an in-place update over the previous one. Because the *first* builds
+predate that keystore, a device running one of them needs a single uninstall before
+the first update; from then on updates are seamless.
 
 ## Storage design
 
