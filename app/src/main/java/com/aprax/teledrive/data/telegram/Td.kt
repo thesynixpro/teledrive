@@ -62,6 +62,16 @@ internal object Td {
     fun getObject(target: Any, field: String): Any? = get(target, field)
 
     /**
+     * Null-safe variants, for chains whose intermediate value may be absent.
+     *
+     * `get`/`getObject` take a non-null target because most call sites already know
+     * the object exists; these let a nullable chain such as
+     * `content.video.thumbnail.file` be written without a temporary variable per hop.
+     */
+    fun getOrNull(target: Any?, field: String): Any? = if (target == null) null else get(target, field)
+    fun getObjectOrNull(target: Any?, field: String): Any? = getOrNull(target, field)
+
+    /**
      * The declared type of a public field, or null when the field is absent.
      *
      * Needed where a field changed shape between TDLib releases and the caller
