@@ -630,14 +630,27 @@ class TelegramSession(
     private suspend fun findOwnedStorageChannel(): ChannelOption? {
         val candidates = LinkedHashSet<Long>()
 
+        // Make TDLib pull the chat list from the server before searching it. On a new
+        // device the local database starts empty, and SearchChats only looks there,
+        // so without this the first login could miss a channel that exists remotely.
+        runCatching { send("LoadChats", "limit" to 100) }
+
         // Channels created through public usernames appear here; ours has none, but
         // a channel the user happened to publish still shows up and is a valid match.
         runCatching {
-            sendAs<TdApi.Chats>("GetCreatedPublicChats", "type" to Td.obj("PublicChatTypeHasUsername"))
+            sendAs<TdApi.Chats>(
+                "GetCreatedPublicChats",
+                "type" to Td.obj("PublicChatTypeHasUsername")
+            )
         }.onSuccess { chats -> chats.chatIds.forEach { candidates.add(it) } }
 
-        // Main net: search by the exact title, which finds private channels too.
+        // Search by the exact title: covers the private channel this app creates.
         runCatching { sendAs<TdApi.Chats>("SearchChats", "query" to STORAGE_TITLE, "limit" to 20) }
+            .onSuccess { chats -> chats.chatIds.forEach { candidates.add(it) } }
+
+        // Server-side search as the third net. The local cache above is normally
+        // enough, but this still finds the channel on a freshly installed app.
+        runCatching { sendAs<TdApi.Chats>("SearchChatsOnServer", "query" to STORAGE_TITLE, "limit" to 20) }
             .onSuccess { chats -> chats.chatIds.forEach { candidates.add(it) } }
 
         for (chatId in candidates) {
