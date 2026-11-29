@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.aprax.teledrive.BuildConfig
 import com.aprax.teledrive.data.DriveRepository
 import com.aprax.teledrive.data.local.DriveFileEntity
 import com.aprax.teledrive.data.local.TeleDriveDatabase
@@ -69,6 +70,12 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
 
     val progress: StateFlow<TransferProgress?> = repository.progress
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The installed build's version, shown in Settings next to the update card. */
+    val appVersionName: String = BuildConfig.VERSION_NAME
+
+    /** Monotonic build number; the updater compares it against the newest release. */
+    val appVersionCode: Int = BuildConfig.VERSION_CODE
 
     /** True when a usable API id/hash pair exists (device or build). */
     val credentialsAvailable: StateFlow<Boolean> = repository.credentialsAvailable
