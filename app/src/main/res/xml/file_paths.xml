@@ -7,4 +7,11 @@
     <cache-path
         name="cache"
         path="." />
+    <!--
+      Where the in-app updater saves the new APK. FileProvider cannot hand a path
+      to the installer unless it is declared here.
+    -->
+    <external-files-path
+        name="updates"
+        path="." />
 </paths>
