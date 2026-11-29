@@ -14,4 +14,14 @@
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
+
+    <!--
+      Launch theme: identical to Theme.TeleDrive except for the white window
+      background, which is what the user actually sees for the first frame before
+      Compose draws its own splash. Keeping the two in sync means no visible flash.
+      The activity switches back to Theme.TeleDrive in onCreate via setTheme().
+    -->
+    <style name="Theme.TeleDrive.Splash" parent="Theme.TeleDrive">
+        <item name="android:windowBackground">@color/splash_background</item>
+    </style>
 </resources>
