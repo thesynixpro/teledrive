@@ -1007,16 +1007,25 @@ class TelegramSession(
         val header = fetchHeader(entity.telegramChatId, ids.firstOrNull())
         if (header != null && ids.isNotEmpty()) {
             val parts = ArrayList<ChunkManifest.Part>(ids.size)
+            var complete = true
             for (index in ids.indices) {
                 val messageId = ids[index]
                 if (index == 0) {
                     parts.add(ChunkManifest.Part(0, messageId, 0L, ""))
                     continue
                 }
+                // A stored id can be a leftover *temporary* id (older builds
+                // persisted those) or point at a deleted message. Either way the
+                // part is unreachable, so the whole id list is untrustworthy —
+                // bail out and let the rescan rebuild every id from the captions.
                 val message = runCatching {
                     sendAs<TdApi.Message>("GetMessage", "chatId" to entity.telegramChatId, "messageId" to messageId)
-                }.getOrNull() ?: continue
-                val content = Td.getObject(message, "content") ?: continue
+                }.getOrNull()
+                val content = message?.let { Td.getObject(it, "content") }
+                if (content == null) {
+                    complete = false
+                    break
+                }
                 val marker = ChunkManifest.parsePartMarker(messageCaption(content))
                 parts.add(
                     ChunkManifest.Part(
@@ -1027,7 +1036,10 @@ class TelegramSession(
                     )
                 )
             }
-            if (parts.isNotEmpty()) return header.copy(parts = parts, partCount = parts.size)
+            val countMatches = header.partCount <= 0 || header.partCount == parts.size
+            if (complete && countMatches && parts.isNotEmpty()) {
+                return header.copy(parts = parts, partCount = parts.size)
+            }
         }
 
         // The stored ids are gone: rebuild them from the channel history.
@@ -1090,12 +1102,30 @@ class TelegramSession(
             }
 
             // History is returned newest first, so keep paging back until exhausted.
-            fromMessageId = (messages.lastOrNull() as? TdApi.Message)?.id ?: break
-            if (messages.size < RESCAN_PAGE_SIZE) break
+            //
+            // A short page is NOT proof that history ended: TDLib documents that it
+            // may return fewer messages than `limit` even when older messages exist.
+            // Stopping on `size < LIMIT` therefore abandoned files older than the
+            // first short page, which made them permanently undownloadable. The only
+            // reliable terminators are an empty page and a cursor that fails to move.
+            val nextFrom = (messages.lastOrNull() as? TdApi.Message)?.id ?: break
+            if (nextFrom == fromMessageId) break
+            fromMessageId = nextFrom
         }
 
         val known = header ?: return null
         if (found.isEmpty()) return null
+        // Every part index 0 until the header's declared count must be present.
+        // Assembly concatenates parts in order, so a single gap would silently
+        // produce a truncated file that only fails later as a checksum error —
+        // a message that names the wrong problem. Fail with the real cause instead.
+        val missing = (0 until known.partCount).filter { !found.containsKey(it) }
+        check(missing.isEmpty()) {
+            "Only ${found.size} of ${known.partCount} Telegram parts could be found for " +
+                "${known.originalName} (missing part${if (missing.size == 1) "" else "s"} " +
+                "${missing.take(5).joinToString(", ") { (it + 1).toString() }}). " +
+                "The messages may have been deleted from the storage channel."
+        }
         val ordered = found.toSortedMap().map { (index, messageId) ->
             ChunkManifest.Part(index, messageId, 0L, "")
         }
