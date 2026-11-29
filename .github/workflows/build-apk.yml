@@ -52,10 +52,49 @@ jobs:
       # TELEGRAM_API_ID / TELEGRAM_API_HASH are the app's Telegram *API* identifier,
       # not a user login token. When the secrets are absent the build still succeeds
       # and the app reports "credentials missing" at runtime.
+
+      # A fresh debug keystore per run means a new signature per run, and Android
+      # refuses to install that over an existing app — forcing a full uninstall.
+      # The keystore is therefore created once and cached under a fixed key, so
+      # every release is signed identically and installs as an in-place update.
+      - name: Restore signing keystore
+        id: keystore
+        uses: actions/cache/restore@v4
+        with:
+          path: keystore/teledrive.jks
+          key: teledrive-keystore-v1
+
+      - name: Create signing keystore if absent
+        if: steps.keystore.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          mkdir -p keystore
+          keytool -genkeypair -v \
+            -keystore keystore/teledrive.jks \
+            -storetype JKS \
+            -storepass teledrive \
+            -keypass teledrive \
+            -alias teledrive \
+            -keyalg RSA -keysize 2048 -validity 10950 \
+            -dname "CN=TeleDrive, OU=Aprax, O=Aprax, L=Dhaka, C=BD"
+
+      - name: Save signing keystore
+        if: steps.keystore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: keystore/teledrive.jks
+          key: teledrive-keystore-v1
+
       - name: Build debug APK
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEDRIVE_VERSION_CODE: ${{ github.run_number }}
+          TELEDRIVE_VERSION_NAME: 0.1.${{ github.run_number }}
+          TELEDRIVE_KEYSTORE_PATH: ${{ github.workspace }}/keystore/teledrive.jks
+          TELEDRIVE_KEYSTORE_PASSWORD: teledrive
+          TELEDRIVE_KEY_ALIAS: teledrive
+          TELEDRIVE_KEY_PASSWORD: teledrive
         run: gradle --no-daemon --stacktrace assembleDebug
 
       - name: Verify APK
