@@ -118,6 +118,24 @@ fun PreviewDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                // Say where the picture came from, so a thumbnail is never mistaken
+                // for the file itself: one is a few kilobytes on the server, the
+                // other is the real download.
+                val source = when {
+                    hasCopy -> "On this device"
+                    thumbnail != null -> "Online preview · not downloaded"
+                    loadingThumbnail && inline -> "Loading preview from Telegram…"
+                    else -> "Not downloaded"
+                }
+                Text(
+                    source,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (thumbnail != null && !hasCopy) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     when {
