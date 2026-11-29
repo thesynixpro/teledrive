@@ -251,6 +251,27 @@ class DriveRepository(
     fun downloadFolderUri(): String? =
         prefs.getString(PREF_DOWNLOAD_FOLDER, null)?.takeIf { it.isNotBlank() }
 
+    /**
+     * Looks for an already-downloaded copy of [entity] in app storage.
+     *
+     * `downloadFile` always stages into `filesDir/downloads`, so a file downloaded
+     * once can be previewed again without touching the network. Returns null when
+     * no copy exists yet — the caller must then download it first.
+     */
+    fun localCopyOf(entity: DriveFileEntity): File? {
+        val dir = File(context.filesDir, "downloads")
+        val exact = File(dir, entity.name)
+        if (exact.isFile) return exact
+        // A second download of the same name is stored as "name (1).ext".
+        val base = entity.name.substringBeforeLast('.', entity.name)
+        val ext = entity.name.substringAfterLast('.', "").let { if (it.isBlank()) "" else ".$it" }
+        for (index in 1..25) {
+            val candidate = File(dir, "$base ($index)$ext")
+            if (candidate.isFile) return candidate
+        }
+        return null
+    }
+
     fun setDownloadFolder(uri: String?, label: String? = null) {
         prefs.edit()
             .putString(PREF_DOWNLOAD_FOLDER, uri)
