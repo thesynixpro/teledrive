@@ -14,6 +14,7 @@ import com.aprax.teledrive.security.FileEncryptor.Companion.toHex
 import com.aprax.teledrive.security.TelegramCredentials
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1383,6 +1384,95 @@ class TelegramSession(
 
     // ---------------------------------------------------------- delete / rename
 
+    /**
+     * The small preview Telegram keeps next to a media document, without
+     * downloading the file itself.
+     *
+     * Every photo, video and animated file carries a `thumbnail` object holding a
+     * 15–50 KB JPEG, and a `minithumbnail` holding a blurred ~200-byte copy. Asking
+     * TDLib to download only that file id gives the UI something to paint while the
+     * real bytes are still on the server — which is exactly an online preview.
+     *
+     * Returns null when the message has no thumbnail (an ordinary document such as
+     * a ZIP never has one), so the caller can honestly say a download is required
+     * instead of showing an empty frame.
+     */
+    suspend fun thumbnail(entity: DriveFileEntity): ByteArray? {
+        val ids = entity.telegramMessageIds.split(",").mapNotNull { it.trim().toLongOrNull() }
+        val firstId = ids.firstOrNull() ?: return null
+        val message = runCatching {
+            sendAs<TdApi.Message>("GetMessage", "chatId" to entity.telegramChatId, "messageId" to firstId)
+        }.getOrNull() ?: return null
+        val content = Td.getObject(message, "content") ?: return null
+
+        // Photo messages keep their sizes on the photo object; documents carry a
+        // thumbnail either on the document itself or on the content wrapper.
+        val photo = Td.getObject(content, "photo")
+        if (photo != null) {
+            val sizes = Td.get(photo, "sizes")
+            if (sizes is Array<*>) {
+                // Sizes are ordered smallest first, so the last entry is the largest.
+                val best = sizes.lastOrNull()?.let { Td.getObject(it, "photo") }
+                if (best != null) return downloadThumbnailBytes(best)
+            }
+        }
+
+        val document = Td.getObject(content, "document")
+        val holder = document?.let { Td.getObject(it, "thumbnail") }
+            ?: Td.getObject(content, "thumbnail")
+        val holderFile = holder?.let { Td.getObject(it, "file") }
+        if (holderFile != null) {
+            downloadThumbnailBytes(holderFile)?.let { return it }
+        }
+
+        // Last resort: the blurred minithumbnail, which needs no download at all.
+        val mini = document?.let { Td.get(it, "minithumbnail") }
+            ?: Td.get(content, "minithumbnail")
+        if (mini == null) return null
+        return (Td.get(mini, "data") as? ByteArray)?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Downloads one thumbnail file and returns its bytes.
+     *
+     * Bounded by a short timeout on purpose: a preview that is not ready in a few
+     * seconds is not worth blocking the dialog for, and the caller has a fallback.
+     */
+    private suspend fun downloadThumbnailBytes(file: Any): ByteArray? {
+        val fileId = Td.getInt(file, "id")
+        if (fileId == 0) return null
+
+        val local = Td.getObject(file, "local")
+        val alreadyThere = local?.let { Td.getString(it, "path") }.orEmpty()
+        val isDone = local?.let { Td.getBool(it, "isDownloadingCompleted") } ?: false
+
+        if (!isDone || alreadyThere.isBlank()) {
+            // Only the id and a high priority: a thumbnail is tiny, so there is no
+            // reason to restrict the range, and `offset`/`limit` behave differently
+            // across TDLib versions for non-seekable files.
+            runCatching { sendAs<TdApi.File>("DownloadFile", "fileId" to fileId, "priority" to 32) }
+            // Poll instead of waiting on the shared waiter map: this path must never
+            // interfere with a real file download that happens to be in flight.
+            val deadline = System.currentTimeMillis() + THUMBNAIL_TIMEOUT_MS
+            while (System.currentTimeMillis() < deadline) {
+                val current = runCatching { sendAs<TdApi.File>("GetFile", "fileId" to fileId) }
+                    .getOrNull() ?: return null
+                val currentLocal = Td.getObject(current, "local")
+                val done = currentLocal?.let { Td.getBool(it, "isDownloadingCompleted") } ?: false
+                val path = currentLocal?.let { Td.getString(it, "path") }.orEmpty()
+                if (done && path.isNotBlank()) {
+                    return runCatching { File(path).readBytes() }.getOrNull()
+                        ?.takeIf { it.isNotEmpty() }
+                }
+                delay(150)
+            }
+            return null
+        }
+
+        return runCatching { File(alreadyThere).readBytes() }.getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
     suspend fun deleteFile(entity: DriveFileEntity) {
         // Prefer the ids the manifest resolves to. A legacy record can hold
         // temporary ids, which DeleteMessages silently ignores, leaving the app
@@ -1575,6 +1665,13 @@ class TelegramSession(
         private const val PREF_PHONE = "auth_phone"
         private const val DEFAULT_BUFFER = 1 shl 20 // 1 MiB
         private const val DOWNLOAD_TIMEOUT_MS = 30L * 60 * 1000
+
+        /**
+         * How long a preview waits for Telegram's thumbnail. Short on purpose: a
+         * thumbnail that is not there in a few seconds means the dialog should fall
+         * back to "download to preview" instead of spinning.
+         */
+        private const val THUMBNAIL_TIMEOUT_MS = 15L * 1000
 
         /**
          * How long to wait for the permanent id of a sent message. The document
