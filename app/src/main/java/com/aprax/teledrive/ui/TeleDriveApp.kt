@@ -100,7 +100,7 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     // Telegram's thumbnail for the file being previewed, loaded without downloading
     // it. Null means "none available (yet)" — the dialog says so rather than guessing.
     val thumbnailState by vm.thumbnail.collectAsStateWithLifecycle()
-    var thumbnailLoading by remember { mutableStateOf(false) }
+    val thumbnailLoading by vm.thumbnailLoading.collectAsStateWithLifecycle()
 
     // The updater owns its own state machine; the UI only reads it.
     val updater = remember { ApkUpdater(context) }
@@ -352,13 +352,7 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
         }
         // The online preview: Telegram's thumbnail, fetched without downloading the
         // file. Restarted only when a different file is opened.
-        LaunchedEffect(showing.id) {
-            thumbnailLoading = true
-            vm.loadThumbnail(showing)
-            // loadThumbnail never throws, but a missing thumbnail must still clear
-            // the spinner, so the flag is reset here rather than inside the VM.
-            thumbnailLoading = false
-        }
+        LaunchedEffect(showing.id) { vm.loadThumbnail(showing) }
         // A download started from this tab must become visible when it finishes, so the
         // on-disk copy is re-resolved every time a transfer for this file completes.
         val completed = transfers.count {
