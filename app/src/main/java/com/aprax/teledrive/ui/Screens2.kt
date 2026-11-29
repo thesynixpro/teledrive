@@ -141,7 +141,11 @@ private fun stateLabel(transfer: TransferEntity): String = when (transfer.state)
 }
 
 @Composable
-fun RecentRoute(recent: List<DriveFileEntity>, onOpen: () -> Unit) {
+fun RecentRoute(
+    recent: List<DriveFileEntity>,
+    onFileOpen: (DriveFileEntity) -> Unit,
+    onOpen: () -> Unit
+) {
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
             ScreenHeader("Recent", "Files you touched most recently")
@@ -150,11 +154,12 @@ fun RecentRoute(recent: List<DriveFileEntity>, onOpen: () -> Unit) {
         if (recent.isEmpty()) {
             item { EmptyState("Nothing here yet", "Your recent files will appear here.", Icons.Default.History) }
         } else {
-            items(recent) { file ->
+            items(recent, key = { it.id }) { file ->
                 DriveListRow(
                     kind = fileKindOf(file.name, file.mimeType),
                     title = file.name,
-                    subtitle = "${formatBytes(file.sizeBytes)} · ${formatRelative(file.updatedAt)}"
+                    subtitle = "${formatBytes(file.sizeBytes)} · ${formatRelative(file.updatedAt)}",
+                    onClick = { onFileOpen(file) }
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 56.dp),
