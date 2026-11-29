@@ -315,9 +315,46 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------------------------------------------------------- preview
 
+    /**
+     * Telegram's preview bitmap for one file, keyed by file id.
+     *
+     * Held in memory so reopening a preview is instant and never re-fetches. The
+     * value is a [ByteArray] rather than a `Bitmap` because the ViewModel must not
+     * hold on to Android graphics objects that outlive a dismissed dialog.
+     */
+    private val thumbnailCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    private val _thumbnail = MutableStateFlow<Pair<String, ByteArray>?>(null)
+
+    /** The most recently loaded thumbnail plus the file id it belongs to. */
+    val thumbnail: StateFlow<Pair<String, ByteArray>?> = _thumbnail.asStateFlow()
+
     /** A copy of [entity] already on this device, or null when it must download. */
     fun localCopy(entity: DriveFileEntity): java.io.File? =
         runCatching { repository.localCopyOf(entity) }.getOrNull()
+
+    /**
+     * Loads the online preview for [entity]: Telegram's thumbnail, not the file.
+     *
+     * Emits `null` for the id when Telegram has no thumbnail, so the dialog shows
+     * "download it first" rather than an empty box. Purely additive: a failure
+     * here never affects the ability to download the file itself.
+     */
+    fun loadThumbnail(entity: DriveFileEntity) {
+        val cached = thumbnailCache[entity.id]
+        if (cached != null) {
+            _thumbnail.value = entity.id to cached
+            return
+        }
+        viewModelScope.launch {
+            val bytes = repository.thumbnailOf(entity)
+            if (bytes != null && bytes.isNotEmpty()) {
+                thumbnailCache[entity.id] = bytes
+                _thumbnail.value = entity.id to bytes
+            } else {
+                _thumbnail.value = null
+            }
+        }
+    }
 
     /**
      * Hands a downloaded file to whatever app can display it.
