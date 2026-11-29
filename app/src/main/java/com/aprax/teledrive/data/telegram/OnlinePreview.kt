@@ -55,6 +55,59 @@ internal object OnlinePreview {
         }
     }
 
+    /**
+     * A frame from a few seconds into a video.
+     *
+     * The very first frame of many clips is black or a fade-in, which makes a poor
+     * thumbnail, so a frame around the 10% mark is preferred and the first frame is
+     * used only when that fails.
+     */
+    fun representativeVideoFrame(file: File): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            val durationMs = retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            val at = (durationMs / 10L).coerceIn(0L, 3_000L) * 1000L
+            retriever.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(0)
+        } catch (t: Throwable) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    /**
+     * Encodes a bitmap as JPEG bytes, scaled so its longest side is at most
+     * [maxSide] pixels.
+     *
+     * Used when uploading: the result is what Telegram stores as the message
+     * thumbnail, so keeping it small matters more than keeping it sharp.
+     */
+    fun jpegBytes(bitmap: Bitmap?, maxSide: Int = 320): ByteArray? {
+        if (bitmap == null) return null
+        val scaled = runCatching {
+            val longest = maxOf(bitmap.width, bitmap.height)
+            if (longest <= maxSide) bitmap else {
+                val ratio = maxSide.toFloat() / longest
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                    (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            }
+        }.getOrNull() ?: return null
+        return runCatching {
+            java.io.ByteArrayOutputStream().use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                out.toByteArray()
+            }
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
     private fun decodeBounds(path: String?, bytes: ByteArray?): BitmapFactory.Options {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         if (path != null) {
