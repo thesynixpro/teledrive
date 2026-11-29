@@ -84,13 +84,20 @@ fun StorageSetupPanel(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "If a channel with this name already exists on your account, that one is used " +
+                        "instead — a second channel is never created.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
                 Spacer(Modifier.height(14.dp))
                 Button(onClick = onCreate, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     if (busy) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text("Confirm and create channel")
+                    Text("Confirm and continue")
                 }
             }
         }
