@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -121,6 +122,11 @@ class DriveRepository(
 
     suspend fun createStorageChannel(): Long = session.createStorageChannel()
     suspend fun useExistingChannel(chatId: Long) = session.useExistingChannel(chatId)
+
+    /** Non-null once when an existing channel was reused instead of created. */
+    val reusedChannelNotice: StateFlow<String?> get() = session.reusedChannelNotice
+
+    fun acknowledgeReusedChannel() = session.acknowledgeReusedChannel()
 
     // --------------------------------------------------------------- transfers
 
