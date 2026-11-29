@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aprax.teledrive.data.local.DriveFileEntity
+import com.aprax.teledrive.data.telegram.OnlinePreview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -54,6 +57,8 @@ import java.io.File
 fun PreviewDialog(
     file: DriveFileEntity,
     localCopy: File?,
+    thumbnail: ByteArray?,
+    loadingThumbnail: Boolean,
     onDownload: () -> Unit,
     onOpenExternally: () -> Unit,
     onDismiss: () -> Unit
@@ -90,6 +95,14 @@ fun PreviewDialog(
                 ) {
                     when {
                         hasCopy && inline -> MediaPreview(localCopy, kind)
+                        // Telegram's own thumbnail paints instantly and needs no
+                        // download, so it is preferred over an empty frame.
+                        thumbnail != null -> OnlineThumbnail(thumbnail, kind)
+                        loadingThumbnail && inline -> CircularProgressIndicator(
+                            Modifier.size(28.dp),
+                            strokeWidth = 3.dp,
+                            color = kind.tint
+                        )
                         else -> Icon(
                             kind.glyph,
                             contentDescription = kind.label,
@@ -112,9 +125,12 @@ fun PreviewDialog(
                             "Showing the first frame. Tap Play to watch it in your video player."
                         hasCopy && kind == FileKind.Image ->
                             "Showing a scaled-down copy of the downloaded image."
+                        thumbnail != null ->
+                            "Preview from Telegram, shown without downloading the file. " +
+                                "Download to open it at full quality."
                         inline ->
-                            "Stored in your private Telegram channel, so it has to be downloaded " +
-                                "before it can be shown."
+                            "Telegram has no preview for this file, so it has to be " +
+                                "downloaded before it can be shown."
                         else ->
                             "Download the file to open it in an app that handles " +
                                 "${kind.label.lowercase()} files."
@@ -146,6 +162,36 @@ fun PreviewDialog(
 }
 
 /**
+ * Paints Telegram's thumbnail for a file that has not been downloaded.
+ *
+ * The bytes are decoded off the main thread through [OnlinePreview], and the
+ * dialog states plainly that this is a preview, so nobody mistakes it for the
+ * full-resolution original.
+ */
+@Composable
+private fun OnlineThumbnail(bytes: ByteArray, kind: FileKind) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, bytes.size) {
+        value = withContext(Dispatchers.IO) { OnlinePreview.imageFromBytes(bytes) }
+    }
+    val frame = bitmap
+    if (frame == null) {
+        Icon(
+            kind.glyph,
+            contentDescription = kind.label,
+            tint = kind.tint,
+            modifier = Modifier.size(56.dp)
+        )
+    } else {
+        Image(
+            bitmap = frame.asImageBitmap(),
+            contentDescription = "Preview of ${kind.label.lowercase()}",
+            modifier = Modifier.fillMaxWidth().height(240.dp),
+            contentScale = ContentScale.Fit
+        )
+    }
+}
+
+/**
  * Decodes the downloaded file for display.
  *
  * Images are downsampled so a 40 MP photo does not allocate hundreds of megabytes;
@@ -155,7 +201,8 @@ fun PreviewDialog(
 private fun MediaPreview(file: File, kind: FileKind) {
     val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath) {
         value = withContext(Dispatchers.IO) {
-            if (kind == FileKind.Video) videoFrame(file) else imageBitmap(file)
+            if (kind == FileKind.Video) OnlinePreview.videoFrame(file)
+            else OnlinePreview.imageAt(file)
         }
     }
     val frame = bitmap
@@ -173,32 +220,5 @@ private fun MediaPreview(file: File, kind: FileKind) {
             modifier = Modifier.fillMaxWidth().height(if (kind == FileKind.Video) 200.dp else 240.dp),
             contentScale = ContentScale.Fit
         )
-    }
-}
-
-/** Reads a downsampled image, capped so huge photos cannot exhaust the heap. */
-private fun imageBitmap(file: File, maxPixels: Int = 1600): Bitmap? = runCatching {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    var sample = 1
-    while (bounds.outWidth / sample > maxPixels || bounds.outHeight / sample > maxPixels) {
-        sample *= 2
-    }
-    BitmapFactory.decodeFile(
-        file.absolutePath,
-        BitmapFactory.Options().apply { inSampleSize = sample }
-    )
-}.getOrNull()
-
-/** First frame of a video, used as its thumbnail. */
-private fun videoFrame(file: File): Bitmap? {
-    val retriever = MediaMetadataRetriever()
-    return try {
-        retriever.setDataSource(file.absolutePath)
-        retriever.getFrameAtTime(0)
-    } catch (t: Throwable) {
-        null
-    } finally {
-        runCatching { retriever.release() }
     }
 }
