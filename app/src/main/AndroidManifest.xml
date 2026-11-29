@@ -7,6 +7,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!--
+      Needed to hand a downloaded APK to the system installer. The user still
+      confirms the install in the normal Android prompt; the app never installs
+      anything silently.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Shared / external storage reading for the file picker on older devices. -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
