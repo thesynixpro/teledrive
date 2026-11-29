@@ -45,6 +45,32 @@ fun kotlinStringLiteral(value: String): String {
 val telegramApiId = secret("TELEGRAM_API_ID")
 val telegramApiHash = secret("TELEGRAM_API_HASH")
 
+/**
+ * Build number of the APK.
+ *
+ * Android only installs an update over an existing app when the signature matches,
+ * so the signature must be stable too (see the workflow's keystore cache). The
+ * version code must still increase monotonically for store-style updates and for
+ * the "update available" check, hence it is injected per build instead of frozen.
+ */
+val buildVersionCode = secret("TELEDRIVE_VERSION_CODE").toIntOrNull()?.takeIf { it > 0 } ?: 1
+val buildVersionName = secret("TELEDRIVE_VERSION_NAME").ifBlank { "0.1.$buildVersionCode" }
+
+/**
+ * Signing for debug builds.
+ *
+ * A freshly generated debug keystore on every CI run produces a *different*
+ * signature each time, which forces a full uninstall before installing the next
+ * APK. Pointing Gradle at a keystore that is reused between runs fixes that.
+ * When no keystore is supplied the platform default is used, so local builds keep
+ * working unchanged.
+ */
+val keystorePath: String = secret("TELEDRIVE_KEYSTORE_PATH")
+val keystorePassword: String = secret("TELEDRIVE_KEYSTORE_PASSWORD")
+val keyAlias: String = secret("TELEDRIVE_KEY_ALIAS")
+val keyPassword: String = secret("TELEDRIVE_KEY_PASSWORD")
+val hasCustomKeystore = keystorePath.isNotBlank() && java.io.File(keystorePath).exists()
+
 android {
     namespace = "com.aprax.teledrive"
     compileSdk = 35
@@ -53,8 +79,8 @@ android {
         applicationId = "com.aprax.teledrive"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = buildVersionCode
+        versionName = buildVersionName
 
         // Empty is a valid build: the app then reports "credentials missing" at
         // runtime instead of crashing, and the build stays reproducible.
@@ -68,6 +94,17 @@ android {
          */
         ndk {
             abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"))
+        }
+    }
+
+    signingConfigs {
+        if (hasCustomKeystore) {
+            create("stable") {
+                storeFile = java.io.File(keystorePath)
+                storePassword = keystorePassword.ifBlank { "android" }
+                this.keyAlias = keyAlias.ifBlank { "androiddebugkey" }
+                this.keyPassword = keyPassword.ifBlank { storePassword }
+            }
         }
     }
 
@@ -85,10 +122,18 @@ android {
     buildTypes {
         debug {
             isMinifyEnabled = false
+            // Reuse the same keystore across CI runs so a newer APK installs as an
+            // update instead of demanding an uninstall first.
+            if (hasCustomKeystore) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasCustomKeystore) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
