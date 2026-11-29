@@ -68,6 +68,10 @@ jobs:
         if: steps.keystore.outputs.cache-hit != 'true'
         run: |
           set -e
+          # A cache miss means this run mints a brand-new key, so the APK it builds
+          # cannot install over the previous one. Say so loudly instead of shipping a
+          # release whose "in-place update" promise is silently false.
+          echo "::warning title=New signing key::The keystore cache missed, so this release is signed with a NEW key. It will not install over an existing build. If the cached keystore was evicted, restore it or bump the cache key deliberately."
           mkdir -p keystore
           keytool -genkeypair -v \
             -keystore keystore/teledrive.jks \
