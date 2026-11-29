@@ -136,8 +136,47 @@ class ApkUpdater(private val context: Context) {
         context.startActivity(intent)
     }
 
+    /**
+     * Opens the system screen where the user allows installs from this app.
+     *
+     * Android 8+ gates unknown-source installs on a per-app permission the user
+     * grants in Settings. Launching the installer without it shows a bare "can't
+     * open file" with no hint about the cause, so the card offers this as a visible
+     * fallback instead of leaving a failed install unexplained.
+     *
+     * Some OEM builds do not ship [android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES],
+     * so the app's own details page is used as a fallback; without it, tapping the
+     * button would throw and leave the user with no way forward.
+     */
+    fun openInstallSettings() {
+        val direct = Intent(
+            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val fallback = Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val chosen = if (direct.resolveActivity(context.packageManager) != null) direct else fallback
+        runCatching { context.startActivity(chosen) }
+    }
+
     /** Dismisses a terminal state so the card returns to its default look. */
     fun reset() {
+        _state.value = UpdateState.Idle
+    }
+
+    /**
+     * Clears a download that never reported back.
+     *
+     * [download]'s receiver is the only thing that leaves [UpdateState.Downloading],
+     * and it only fires on success. If DownloadManager fails (no space, HTTP error,
+     * or the download is dropped) no broadcast ever arrives and the card is stuck
+     * forever with no way to retry — so the UI offers an explicit cancel that
+     * re-arms the state. The partial file is removed so the next attempt starts clean.
+     */
+    fun cancelDownload() {
+        runCatching { apkFile.delete() }
         _state.value = UpdateState.Idle
     }
 
