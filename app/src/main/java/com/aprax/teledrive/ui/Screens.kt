@@ -29,6 +29,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aprax.teledrive.data.local.DriveFileEntity
 import com.aprax.teledrive.data.local.TransferEntity
+import com.aprax.teledrive.data.local.TransferState
 import com.aprax.teledrive.data.telegram.AuthState
 import com.aprax.teledrive.data.telegram.ConnectionState
 import com.aprax.teledrive.data.telegram.StorageState
@@ -223,7 +225,8 @@ fun FilesRoute(
     onDelete: (DriveFileEntity) -> Unit,
     onRename: (DriveFileEntity, String) -> Unit,
     onDownloadMany: (List<DriveFileEntity>) -> Unit,
-    onDeleteMany: (List<DriveFileEntity>) -> Unit
+    onDeleteMany: (List<DriveFileEntity>) -> Unit,
+    transfers: List<TransferEntity> = emptyList()
 ) {
     var query by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(FilesFilter.All) }
@@ -328,6 +331,10 @@ fun FilesRoute(
                     file = file,
                     selectionMode = selectionMode,
                     selected = file.id in selectedIds,
+                    activeDownload = transfers.firstOrNull {
+                        it.driveFileId == file.id &&
+                            (it.state == TransferState.RUNNING || it.state == TransferState.QUEUED)
+                    },
                     onOpen = onOpen,
                     onToggle = {
                         selectedIds = if (file.id in selectedIds) selectedIds - file.id
@@ -424,21 +431,42 @@ private fun FileRow(
     onToggle: () -> Unit,
     onDownload: (DriveFileEntity) -> Unit,
     onDelete: (DriveFileEntity) -> Unit,
-    onRename: (DriveFileEntity, String) -> Unit
+    onRename: (DriveFileEntity, String) -> Unit,
+    activeDownload: TransferEntity? = null
 ) {
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf(file.name) }
     val kind = fileKindOf(file.name, file.mimeType)
+    val progressFraction = if (activeDownload != null && activeDownload.totalBytes > 0) {
+        (activeDownload.bytesTransferred.toFloat() / activeDownload.totalBytes).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
     DriveListRow(
         kind = kind,
         title = file.name,
         subtitle = buildString {
-            append(formatBytes(file.sizeBytes))
-            append(" · ")
-            append(formatRelative(file.updatedAt))
-            if (file.isEncrypted) append(" · encrypted")
+            if (activeDownload != null) {
+                // While the file is arriving the row reports the transfer itself,
+                // which is the only place a user watching the list can see movement.
+                append(
+                    if (activeDownload.state == TransferState.QUEUED) "Queued"
+                    else "Downloading ${(progressFraction * 100).toInt()}%"
+                )
+                if (activeDownload.totalBytes > 0) {
+                    append(" · ")
+                    append(formatBytes(activeDownload.bytesTransferred))
+                    append(" / ")
+                    append(formatBytes(activeDownload.totalBytes))
+                }
+            } else {
+                append(formatBytes(file.sizeBytes))
+                append(" · ")
+                append(formatRelative(file.updatedAt))
+                if (file.isEncrypted) append(" · encrypted")
+            }
         },
         // Selection mode is sticky once entered: a plain tap then toggles the row
         // instead of opening a preview, which is what Drive does.
@@ -480,6 +508,15 @@ private fun FileRow(
             }
         }
     )
+    if (activeDownload != null) {
+        // A thin bar under the row, so progress is visible right where the file is
+        // listed instead of only inside the Transfers tab.
+        LinearProgressIndicator(
+            progress = { progressFraction },
+            modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 8.dp),
+            color = MaterialTheme.extended.success
+        )
+    }
     HorizontalDivider(
         modifier = Modifier.padding(start = 56.dp),
         color = MaterialTheme.extended.divider
