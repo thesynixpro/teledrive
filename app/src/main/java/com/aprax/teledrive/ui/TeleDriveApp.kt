@@ -90,6 +90,10 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     val credentialsError by vm.credentialsError.collectAsStateWithLifecycle()
     val downloadFolder by vm.downloadFolder.collectAsStateWithLifecycle()
 
+    // Non-null while the preview dialog is open. Kept here (not inside a route) so
+    // it survives tab switches and both Home and My Drive can open it.
+    var previewFile by remember { mutableStateOf<com.aprax.teledrive.data.local.DriveFileEntity?>(null) }
+
     // The updater owns its own state machine; the UI only reads it.
     val updater = remember { ApkUpdater(context) }
     val updateState by updater.state.collectAsStateWithLifecycle()
@@ -222,18 +226,20 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     credentialsError = credentialsError,
                     onCreateChannel = vm::createStorageChannel,
                     onUseChannel = vm::useExistingChannel,
-                    onDownload = vm::download,
+                    onOpen = { previewFile = it },
+                    onDownload = { vm.download(it); selected = Tab.Transfers },
                     onDelete = vm::delete,
                     onRename = vm::rename
                 )
                 Tab.Files -> FilesRoute(
                     auth = auth,
                     files = files,
-                    busy = busy,
-                    onPickFile = { uploadPicker.launch(arrayOf("*/*")) },
-                    onDownload = vm::download,
+                    onOpen = { previewFile = it },
+                    onDownload = { vm.download(it); selected = Tab.Transfers },
                     onDelete = vm::delete,
-                    onRename = vm::rename
+                    onRename = vm::rename,
+                    onDownloadMany = { list -> vm.downloadMany(list); selected = Tab.Transfers },
+                    onDeleteMany = vm::deleteMany
                 )
                 Tab.Transfers -> TransfersRoute(
                     transfers = transfers,
@@ -241,7 +247,11 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     onRetry = vm::retryTransfer,
                     onClear = vm::clearFinishedTransfers
                 )
-                Tab.Recent -> RecentRoute(recent = recent, onOpen = { selected = Tab.Files })
+                Tab.Recent -> RecentRoute(
+                    recent = recent,
+                    onFileOpen = { previewFile = it },
+                    onOpen = { selected = Tab.Files }
+                )
                 Tab.Settings -> SettingsRoute(
                     auth = auth,
                     storage = storage,
@@ -282,6 +292,33 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     onClearDownloadFolder = { vm.setDownloadFolder(null) }
                 )
             }
+        }
+    }
+
+    // Preview sits outside the Scaffold body so it can cover the bottom bar too.
+    val showing = previewFile
+    if (showing != null) {
+        // Follow the indexed row instead of a snapshot: a rename or a delete that
+        // happens while the dialog is open must not leave stale text behind.
+        val live = files.firstOrNull { it.id == showing.id }
+        LaunchedEffect(showing.id, live) {
+            if (live == null) previewFile = null
+        }
+        val local = remember(live?.updatedAt, live?.name) {
+            live?.let { vm.localCopy(it) }
+        }
+        if (live != null) {
+            PreviewDialog(
+                file = live,
+                localCopy = local,
+                onDownload = {
+                    previewFile = null
+                    vm.download(live)
+                    selected = Tab.Transfers
+                },
+                onOpenExternally = { local?.let { vm.openExternally(it) } },
+                onDismiss = { previewFile = null }
+            )
         }
     }
 }
