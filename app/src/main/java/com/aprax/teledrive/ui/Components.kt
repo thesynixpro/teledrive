@@ -1,8 +1,10 @@
 package com.aprax.teledrive.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
@@ -287,6 +290,7 @@ fun FileAvatar(kind: FileKind, size: Dp = 40.dp, modifier: Modifier = Modifier) 
  * Rows are separated by a hairline inset to the text column, exactly like Drive,
  * instead of being boxed in individual cards.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DriveListRow(
     kind: FileKind,
@@ -294,15 +298,31 @@ fun DriveListRow(
     subtitle: String,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                when {
+                    onClick != null || onLongClick != null -> Modifier.combinedClickable(
+                        onClick = { onClick?.invoke() },
+                        onLongClick = onLongClick
+                    )
+                    else -> Modifier
+                }
+            )
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent)
             .padding(horizontal = 4.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(12.dp))
+        }
         FileAvatar(kind)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
@@ -388,4 +408,33 @@ fun DriveSectionHeader(title: String, modifier: Modifier = Modifier) {
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+}
+
+/**
+ * Round selection marker shown in front of a row while multi-select is active.
+ *
+ * A filled circle with a tick replaces the file avatar, which is how Drive marks
+ * a picked item; the unchecked state is a thin ring so the row still reads as a
+ * list rather than a form.
+ */
+@Composable
+fun SelectionMark(selected: Boolean) {
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .then(
+                if (selected) Modifier.background(MaterialTheme.colorScheme.primary, CircleShape)
+                else Modifier.border(2.dp, MaterialTheme.extended.cardBorder, CircleShape)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (selected) {
+            Icon(
+                Icons.Default.CheckCircle,
+                contentDescription = "Selected",
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
 }
