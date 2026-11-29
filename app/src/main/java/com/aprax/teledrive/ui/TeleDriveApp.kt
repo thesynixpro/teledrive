@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,6 +131,39 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
             snackbar.showSnackbar(it)
             vm.clearMessage()
         }
+    }
+
+    // One-shot note when an existing channel was adopted instead of a duplicate.
+    val reusedChannel by vm.reusedChannelNotice.collectAsStateWithLifecycle()
+    LaunchedEffect(reusedChannel) {
+        reusedChannel?.let {
+            snackbar.showSnackbar("Reused your existing channel \"$it\" — no new channel created.")
+            vm.acknowledgeReusedChannel()
+        }
+    }
+
+    /*
+     * The launch screen. It is shown while the very first TDLib state has not
+     * arrived yet, which is the only honest definition of "still starting up":
+     * AuthState.Initializing means the client has not finished loading its database.
+     * It is dismissed as soon as a real state is known, so it never delays a signed-in
+     * user behind a timer.
+     */
+    var splashDone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(auth) {
+        if (auth !is AuthState.Initializing) splashDone = true
+    }
+
+    if (!splashDone) {
+        SplashScreen(
+            status = when (auth) {
+                is AuthState.Initializing -> "Starting Telegram…"
+                is AuthState.NotConfigured -> "Checking API credentials…"
+                else -> "Ready"
+            },
+            onFinished = { splashDone = true }
+        )
+        return
     }
 
     val uploadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
