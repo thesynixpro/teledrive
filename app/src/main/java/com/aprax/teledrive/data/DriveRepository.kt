@@ -272,6 +272,17 @@ class DriveRepository(
         return null
     }
 
+    /**
+     * Telegram's own preview bitmap for [entity], without downloading the file.
+     *
+     * Returns null when the message has no thumbnail at all (a ZIP, for instance)
+     * or when the lookup fails, so the caller can fall back to "download first"
+     * instead of showing a blank frame.
+     */
+    suspend fun thumbnailOf(entity: DriveFileEntity): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching { session.thumbnail(entity) }.getOrNull()
+    }
+
     fun setDownloadFolder(uri: String?, label: String? = null) {
         prefs.edit()
             .putString(PREF_DOWNLOAD_FOLDER, uri)
