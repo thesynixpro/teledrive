@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SwapVert
@@ -24,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -214,10 +216,54 @@ fun FilesRoute(
     onDelete: (DriveFileEntity) -> Unit,
     onRename: (DriveFileEntity, String) -> Unit
 ) {
+    var query by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf(FilesFilter.All) }
+
+    // Filtering happens in the composition: the list is already in memory, and a
+    // search that round-trips through the database would lag behind each keystroke.
+    val visible = remember(files, query, selectedFilter) {
+        files.filter { file ->
+            val kind = fileKindOf(file.name, file.mimeType)
+            val matchesQuery = query.isBlank() ||
+                file.name.contains(query, ignoreCase = true)
+            val matchesFilter = when (selectedFilter) {
+                FilesFilter.All -> true
+                FilesFilter.Files -> kind != FileKind.Image && kind != FileKind.Video
+                FilesFilter.Images -> kind == FileKind.Image
+                FilesFilter.Videos -> kind == FileKind.Video
+            }
+            matchesQuery && matchesFilter
+        }
+    }
+
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
-            ScreenHeader("Files", "${files.size} file(s) in your Telegram storage")
+            ScreenHeader("My Drive", "${files.size} file(s) in your Telegram storage")
             Spacer(Modifier.height(16.dp))
+        }
+        if (auth is AuthState.Ready && files.isNotEmpty()) {
+            item {
+                DriveSearchBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = "Search in My Drive"
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilesFilter.entries.forEach { option ->
+                        DriveFilterChip(
+                            label = option.label,
+                            selected = selectedFilter == option,
+                            onClick = { selectedFilter = option }
+                        )
+                    }
+                }
+            }
         }
         if (auth !is AuthState.Ready) {
             item { EmptyState("Not connected", "Sign in on the Home tab to see your files.", Icons.Default.FolderOpen) }
@@ -231,13 +277,23 @@ fun FilesRoute(
                     Text("Upload a file")
                 }
             }
+        } else if (visible.isEmpty()) {
+            item { EmptyState("No matches", "Nothing here matches your search or filter.", Icons.Default.FolderOpen) }
         } else {
-            items(files) { file ->
+            items(visible) { file ->
                 FileRow(file, onDownload = onDownload, onDelete = onDelete, onRename = onRename)
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
     }
+}
+
+/** Quick filters for the file list, mirroring Google Drive's category chips. */
+private enum class FilesFilter(val label: String) {
+    All("All"),
+    Files("Files"),
+    Images("Images"),
+    Videos("Videos")
 }
 
 @Composable
@@ -250,26 +306,22 @@ private fun FileRow(
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf(file.name) }
+    val kind = fileKindOf(file.name, file.mimeType)
 
-    AppCard(Modifier.padding(vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Description, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(file.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    buildString {
-                        append(formatBytes(file.sizeBytes))
-                        append(" · ")
-                        append(if (file.chunkCount > 1) "${file.chunkCount} parts" else "1 message")
-                        if (file.isEncrypted) append(" · encrypted")
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+    DriveListRow(
+        kind = kind,
+        title = file.name,
+        subtitle = buildString {
+            append(formatBytes(file.sizeBytes))
+            append(" · ")
+            append(formatRelative(file.updatedAt))
+            if (file.isEncrypted) append(" · encrypted")
+        },
+        trailing = {
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More actions") }
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Default.MoreVert, "More actions")
+                }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
                         text = { Text("Download") },
@@ -278,6 +330,7 @@ private fun FileRow(
                     )
                     DropdownMenuItem(
                         text = { Text("Rename") },
+                        leadingIcon = { Icon(Icons.Default.Edit, null) },
                         onClick = { menu = false; renaming = true }
                     )
                     DropdownMenuItem(
@@ -288,7 +341,11 @@ private fun FileRow(
                 }
             }
         }
-    }
+    )
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 56.dp),
+        color = MaterialTheme.extended.divider
+    )
 
     if (renaming) {
         androidx.compose.material3.AlertDialog(
