@@ -250,7 +250,9 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     onDownloadUpdate = {
                         (updateState as? UpdateState.Available)?.let { updater.download(it.info) }
                     },
-                    onInstallUpdate = { updater.install(it) }
+                    onInstallUpdate = { updater.install(it) },
+                    onCancelUpdate = { updater.cancelDownload() },
+                    onOpenInstallSettings = { updater.openInstallSettings() }
                 )
             }
         }
