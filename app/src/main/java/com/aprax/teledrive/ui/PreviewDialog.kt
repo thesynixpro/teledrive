@@ -46,9 +46,9 @@ import java.io.File
  *
  * Everything the user sees is decoded from the downloaded file: images through
  * [BitmapFactory] and videos through a single frame from [MediaMetadataRetriever].
- * No image-loading library is pulled in, and nothing is faked — while the bytes are
- * still on Telegram the dialog shows the download progress instead of a placeholder
- * pretending to be the picture.
+ * No image-loading library is pulled in and nothing is faked — before the bytes
+ * exist locally the dialog says so and offers a download, instead of showing a
+ * placeholder as if it were the picture.
  */
 @Composable
 fun PreviewDialog(
