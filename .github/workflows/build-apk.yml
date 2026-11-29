@@ -95,7 +95,24 @@ jobs:
           TELEDRIVE_KEYSTORE_PASSWORD: teledrive
           TELEDRIVE_KEY_ALIAS: teledrive
           TELEDRIVE_KEY_PASSWORD: teledrive
-        run: gradle --no-daemon --stacktrace assembleDebug
+        # The Gradle log is redirected rather than piped so the real exit status is
+        # preserved. On failure the compiler messages are re-emitted as workflow
+        # annotations, which stay readable even when the job log is not.
+        run: |
+          set +e
+          gradle --no-daemon --stacktrace assembleDebug > gradle-build.log 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Gradle failed::assembleDebug exited with $status"
+            grep -E "^e: " gradle-build.log | head -n 25 | while IFS= read -r line; do
+              echo "::error title=Kotlin::$line"
+            done
+            grep -E "Unresolved reference|Type mismatch|None of the following|what went wrong|What went wrong|Caused by:" gradle-build.log | head -n 15 | while IFS= read -r line; do
+              echo "::error title=Detail::$line"
+            done
+            tail -n 60 gradle-build.log
+          fi
+          exit "$status"
 
       - name: Verify APK
         run: |
