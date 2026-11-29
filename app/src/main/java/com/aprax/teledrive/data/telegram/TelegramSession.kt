@@ -941,6 +941,7 @@ class TelegramSession(
 
             val manifest = readManifest(entity)
                 ?: throw IllegalStateException("Storage manifest is missing for ${entity.name}")
+            repairMessageIds(entity, manifest)
             val partFiles = ArrayList<File>(manifest.parts.size)
             for (part in manifest.parts) {
                 if (cancelledTransfers.containsKey(transferId)) throw TransferCancelledException()
@@ -1166,6 +1167,20 @@ class TelegramSession(
         return known.copy(parts = ordered, partCount = ordered.size)
     }
 
+    /**
+     * Writes recovered message ids back to the Room index.
+     *
+     * Recovery is otherwise repeated on every download: a legacy record keeps its
+     * stale ids, so each attempt re-walks the whole channel before it can start
+     * transferring. Persisting the resolved ids makes the first recovery the last
+     * one and keeps delete/rename working from then on.
+     */
+    private fun repairMessageIds(entity: DriveFileEntity, manifest: ChunkManifest) {
+        val resolved = manifest.parts.sortedBy { it.index }.joinToString(",") { it.messageId.toString() }
+        if (resolved.isBlank() || resolved == entity.telegramMessageIds) return
+        _fileUploaded.tryEmit(entity.copy(telegramMessageIds = resolved, updatedAt = System.currentTimeMillis()))
+    }
+
     private fun messageCaption(content: Any): String? {
         val caption = Td.getObject(content, "caption") ?: return null
         return Td.getString(caption, "text")
@@ -1240,7 +1255,13 @@ class TelegramSession(
     // ---------------------------------------------------------- delete / rename
 
     suspend fun deleteFile(entity: DriveFileEntity) {
-        val ids = entity.telegramMessageIds.split(",").mapNotNull { it.trim().toLongOrNull() }.toLongArray()
+        // Prefer the ids the manifest resolves to. A legacy record can hold
+        // temporary ids, which DeleteMessages silently ignores, leaving the app
+        // index and the channel disagreeing. Falling back to the stored ids keeps
+        // files whose messages are already gone deletable from the index.
+        val resolved = runCatching { readManifest(entity) }.getOrNull()
+        val ids = (resolved?.parts?.map { it.messageId }?.toLongArray()
+            ?: entity.telegramMessageIds.split(",").mapNotNull { it.trim().toLongOrNull() }.toLongArray())
         if (ids.isEmpty()) return
         send(
             "DeleteMessages",
@@ -1254,7 +1275,8 @@ class TelegramSession(
     suspend fun renameFile(entity: DriveFileEntity, newName: String): DriveFileEntity {
         require(newName.isNotBlank()) { "Name cannot be empty" }
         val manifest = readManifest(entity) ?: throw IllegalStateException("Storage manifest is missing")
-        val firstId = entity.telegramMessageIds.split(",").firstOrNull()?.trim()?.toLongOrNull()
+        val firstId = manifest.parts.firstOrNull { it.index == 0 }?.messageId
+            ?: entity.telegramMessageIds.split(",").firstOrNull()?.trim()?.toLongOrNull()
             ?: throw IllegalStateException("Stored message ids are unreadable")
         rewriteHeaderCaption(entity.telegramChatId, firstId, manifest.copy(originalName = newName))
         return entity.copy(name = newName, updatedAt = System.currentTimeMillis())
