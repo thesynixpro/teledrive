@@ -2,6 +2,7 @@ package com.aprax.teledrive.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
 import com.aprax.teledrive.data.local.DriveFileDao
@@ -34,6 +35,9 @@ class DriveRepository(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Settings for this repository; separate from TDLib's own prefs. */
+    private val prefs = context.getSharedPreferences("teledrive_settings", Context.MODE_PRIVATE)
+
     val authState: Flow<AuthState> = session.authState
     val storageState: Flow<StorageState> = session.storageState
     val connection = session.connection
@@ -49,10 +53,33 @@ class DriveRepository(
     val totalSize: Flow<Long> = fileDao.observeTotalSize()
     val fileCount: Flow<Int> = fileDao.observeCount()
 
+    /** transfer id -> last progress write, so ticks are coalesced instead of flooding. */
+    private val lastProgressPersist = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     init {
         // Persist everything the session reports so the UI survives process death.
         scope.launch { session.transferUpdates.collect { transferDao.upsert(it) } }
         scope.launch { session.fileUploaded.collect { fileDao.upsert(it) } }
+        // Progress ticks are persisted with a targeted UPDATE (never a full upsert):
+        // an upsert would blank driveFileId/sourceUri, breaking Retry, and would also
+        // rewrite the row hundreds of times per second.
+        scope.launch {
+            session.progress.collect { tick ->
+                val now = System.currentTimeMillis()
+                val last = lastProgressPersist[tick.transferId] ?: 0L
+                val reachedEnd = tick.totalBytes > 0 && tick.bytesTransferred >= tick.totalBytes
+                if (!reachedEnd && now - last < PROGRESS_PERSIST_INTERVAL_MS) return@collect
+                lastProgressPersist[tick.transferId] = now
+                runCatching {
+                    transferDao.updateProgress(
+                        tick.transferId,
+                        tick.bytesTransferred,
+                        TransferState.RUNNING,
+                        now
+                    )
+                }
+            }
+        }
         session.start()
     }
 
@@ -151,13 +178,84 @@ class DriveRepository(
         entity: DriveFileEntity,
         onTransferUpdate: (TransferEntity) -> Unit
     ): File = withContext(Dispatchers.IO) {
+        // Stage inside app storage first: the Telegram assembly and checksum
+        // verification need a real file path. It is copied out afterwards when the
+        // user has picked an external folder.
         val outDir = File(context.filesDir, "downloads").apply { mkdirs() }
         val destination = uniqueFile(outDir, entity.name)
         val transferId = java.util.UUID.randomUUID().toString()
-        session.download(entity, destination, transferId) { update ->
+        val produced = session.download(entity, destination, transferId) { update ->
             scope.launch { transferDao.upsert(update) }
             onTransferUpdate(update)
         }
+        // Copy into the user's folder when one was picked. The app-private file is
+        // kept either way: a failed SAF write must never lose a finished download.
+        copyToChosenFolder(produced)
+        produced
+    }
+
+    /**
+     * Copies a finished download into the folder the user picked in Settings.
+     *
+     * Returns `true` when the bytes reached the user's folder. A `false` result is
+     * not an error: the app-private copy is always kept, so a failed SAF write can
+     * never lose a finished download.
+     *
+     * Folders are addressed with `DocumentFile`'s contract but without that
+     * dependency: the tree URI is resolved through [android.provider.DocumentsContract]
+     * and written with [android.content.ContentResolver.openOutputStream].
+     */
+    private fun copyToChosenFolder(source: File): Boolean {
+        val tree = prefs.getString(PREF_DOWNLOAD_FOLDER, null)?.takeIf { it.isNotBlank() } ?: return false
+        return runCatching {
+            val treeUri = Uri.parse(tree)
+            val parent = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri,
+                DocumentsContract.getTreeDocumentId(treeUri)
+            )
+            // A fresh child document per download; an existing name gets a numeric
+            // suffix so nothing already in the user's folder is overwritten.
+            var name = source.name
+            var attempt = 0
+            var child: Uri? = null
+            while (child == null && attempt < 25) {
+                child = runCatching {
+                    DocumentsContract.createDocument(
+                        context.contentResolver,
+                        parent,
+                        "application/octet-stream",
+                        name
+                    )
+                }.getOrNull()
+                if (child == null) name = uniqueName(source, ++attempt)
+            }
+            val target = child ?: return@runCatching false
+            context.contentResolver.openOutputStream(target)?.use { out ->
+                source.inputStream().use { it.copyTo(out) }
+            } ?: return@runCatching false
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun uniqueName(source: File, attempt: Int): String {
+        val base = source.nameWithoutExtension
+        val ext = source.extension.let { if (it.isBlank()) "" else ".$it" }
+        return "$base ($attempt)$ext"
+    }
+
+    /** Human-readable label of the chosen folder, for the Settings row. */
+    fun downloadFolderLabel(): String? =
+        prefs.getString(PREF_DOWNLOAD_FOLDER_LABEL, null)?.takeIf { it.isNotBlank() }
+
+    /** The persisted tree URI, or null when downloads stay in app storage. */
+    fun downloadFolderUri(): String? =
+        prefs.getString(PREF_DOWNLOAD_FOLDER, null)?.takeIf { it.isNotBlank() }
+
+    fun setDownloadFolder(uri: String?, label: String? = null) {
+        prefs.edit()
+            .putString(PREF_DOWNLOAD_FOLDER, uri)
+            .putString(PREF_DOWNLOAD_FOLDER_LABEL, label)
+            .apply()
     }
 
     suspend fun deleteFile(entity: DriveFileEntity) = runAction {
@@ -247,5 +345,14 @@ class DriveRepository(
 
     private companion object {
         const val TAG = "DriveRepository"
+
+        /** Minimum gap between persisted progress rows for one transfer. */
+        const val PROGRESS_PERSIST_INTERVAL_MS = 250L
+
+        /** SAF tree URI of the folder downloads are copied into. */
+        const val PREF_DOWNLOAD_FOLDER = "download_folder_uri"
+
+        /** Display name of that folder, so Settings can show it without resolving. */
+        const val PREF_DOWNLOAD_FOLDER_LABEL = "download_folder_label"
     }
 }
