@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -67,9 +68,13 @@ val buildVersionName = secret("TELEDRIVE_VERSION_NAME").ifBlank { "0.1.$buildVer
  */
 val keystorePath: String = secret("TELEDRIVE_KEYSTORE_PATH")
 val keystorePassword: String = secret("TELEDRIVE_KEYSTORE_PASSWORD")
-val keyAlias: String = secret("TELEDRIVE_KEY_ALIAS")
-val keyPassword: String = secret("TELEDRIVE_KEY_PASSWORD")
-val hasCustomKeystore = keystorePath.isNotBlank() && java.io.File(keystorePath).exists()
+// These two deliberately do NOT reuse the names `keyAlias` / `keyPassword`.
+// Inside the `signingConfigs { create(...) { ... } }` block the receiver's own
+// nullable `keyAlias` / `keyPassword` properties would shadow a top-level val of
+// the same name, so the later `.ifBlank` would then be called on a `String?`.
+val signingKeyAlias: String = secret("TELEDRIVE_KEY_ALIAS")
+val signingKeyPassword: String = secret("TELEDRIVE_KEY_PASSWORD")
+val hasCustomKeystore = keystorePath.isNotBlank() && File(keystorePath).exists()
 
 android {
     namespace = "com.aprax.teledrive"
@@ -100,10 +105,10 @@ android {
     signingConfigs {
         if (hasCustomKeystore) {
             create("stable") {
-                storeFile = java.io.File(keystorePath)
+                storeFile = File(keystorePath)
                 storePassword = keystorePassword.ifBlank { "android" }
-                this.keyAlias = keyAlias.ifBlank { "androiddebugkey" }
-                this.keyPassword = keyPassword.ifBlank { storePassword }
+                this.keyAlias = signingKeyAlias.ifBlank { "androiddebugkey" }
+                this.keyPassword = signingKeyPassword.ifBlank { keystorePassword.ifBlank { "android" } }
             }
         }
     }
