@@ -48,6 +48,9 @@ data class ChunkManifest(
         val sha256: String
     )
 
+    /** What a non-header part caption records. */
+    data class PartMarker(val index: Int, val sha256: String, val fileId: String?)
+
     val chunkCount: Int get() = partCount
 
     /** Header caption: everything except the per-part table. */
@@ -107,22 +110,36 @@ data class ChunkManifest(
             )
         }
 
-        /** Caption for a non-zero or zero part: index plus that part's hash. */
-        fun encodePart(index: Int, sha256: String): String {
+        /**
+         * Caption for a part: its index, its own hash, and the owning file id.
+         *
+         * The file id makes recovery possible: if the local Room index loses a
+         * message id, the channel can still be rescanned and the parts regrouped.
+         */
+        fun encodePart(index: Int, sha256: String, fileId: String): String {
             val root = JSONObject()
             root.put("i", index)
             root.put("h", sha256)
+            root.put("f", fileId)
             return PART_PREFIX + root.toString()
         }
 
-        /** Reads `(index, sha256)` from a part caption, or null when absent. */
-        fun parsePart(caption: String?): Pair<Int, String>? {
+        /** Reads a part caption, or null when absent. Older captions lack `f`. */
+        fun parsePartMarker(caption: String?): PartMarker? {
             if (caption == null || !caption.startsWith(PART_PREFIX)) return null
             return runCatching {
                 val root = JSONObject(caption.substring(PART_PREFIX.length))
-                root.optInt("i", 0) to root.optString("h", "")
+                PartMarker(
+                    index = root.optInt("i", 0),
+                    sha256 = root.optString("h", ""),
+                    fileId = root.optString("f", "").takeIf { it.isNotBlank() }
+                )
             }.getOrNull()
         }
+
+        /** Reads `(index, sha256)` from a part caption, or null when absent. */
+        fun parsePart(caption: String?): Pair<Int, String>? =
+            parsePartMarker(caption)?.let { it.index to it.sha256 }
 
         /**
          * Attaches message ids (in upload order) to a header, producing a complete
