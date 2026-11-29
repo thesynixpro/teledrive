@@ -237,6 +237,31 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Downloads several files one after another, so the network is not saturated
+     * and each file reports its own progress row. A failure on one file does not
+     * stop the rest; the failures are summarised at the end.
+     */
+    fun downloadMany(entities: List<DriveFileEntity>) {
+        if (entities.isEmpty()) return
+        viewModelScope.launch {
+            var failed = 0
+            for (index in entities.indices) {
+                try {
+                    repository.downloadFile(entities[index]) { }
+                } catch (t: Throwable) {
+                    failed++
+                }
+            }
+            _message.value = when {
+                failed == 0 && entities.size == 1 -> "Downloaded ${entities[0].name}"
+                failed == 0 -> "Downloaded ${entities.size} files"
+                failed == entities.size -> "Download failed for $failed file(s)"
+                else -> "Downloaded ${entities.size - failed}, failed $failed"
+            }
+        }
+    }
+
     /** Where downloads are saved: the user's folder, or the app's private folder. */
     fun setDownloadFolder(folderUri: String?, label: String? = null) {
         repository.setDownloadFolder(folderUri, label)
@@ -257,12 +282,75 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Deletes several files, continuing past individual failures. */
+    fun deleteMany(entities: List<DriveFileEntity>) {
+        if (entities.isEmpty()) return
+        viewModelScope.launch {
+            var failed = 0
+            for (index in entities.indices) {
+                try {
+                    repository.deleteFile(entities[index])
+                } catch (t: Throwable) {
+                    failed++
+                }
+            }
+            _message.value = when {
+                failed == 0 && entities.size == 1 -> "Deleted ${entities[0].name}"
+                failed == 0 -> "Deleted ${entities.size} files"
+                failed == entities.size -> "Could not delete $failed file(s)"
+                else -> "Deleted ${entities.size - failed}, failed $failed"
+            }
+        }
+    }
+
     fun rename(entity: DriveFileEntity, newName: String) {
         viewModelScope.launch {
             try {
                 repository.renameFile(entity, newName)
             } catch (t: Throwable) {
                 _message.value = t.message ?: "Rename failed"
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- preview
+
+    /** A copy of [entity] already on this device, or null when it must download. */
+    fun localCopy(entity: DriveFileEntity): java.io.File? =
+        runCatching { repository.localCopyOf(entity) }.getOrNull()
+
+    /**
+     * Hands a downloaded file to whatever app can display it.
+     *
+     * Android has no built-in image/video viewer reachable through an Intent, so
+     * this is a chooser: the system shows the apps the user actually has. The URI
+     * is a FileProvider one because a `file://` extra throws on targetSdk 24+.
+     */
+    fun openExternally(file: java.io.File) {
+        val context = getApplication<Application>()
+        val mime = android.webkit.MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(file.extension.lowercase())
+            ?: "application/octet-stream"
+        runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(
+                android.content.Intent.createChooser(intent, "Open with").apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }.onFailure {
+            _message.value = if (it is android.content.ActivityNotFoundException) {
+                "No installed app can open this file"
+            } else {
+                it.message ?: "Could not open the file"
             }
         }
     }
