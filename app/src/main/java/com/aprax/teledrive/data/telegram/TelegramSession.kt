@@ -72,7 +72,11 @@ data class TransferProgress(
     val totalBytes: Long,
     val partIndex: Int,
     val partCount: Int
-)
+) {
+    /** 0f..1f for a progress bar; 0 when the total is not known yet. */
+    val fraction: Float
+        get() = if (totalBytes > 0) (bytesTransferred.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+}
 
 /**
  * The single TDLib owner for the process.
@@ -633,6 +637,20 @@ class TelegramSession(
     private val downloadWaiters = ConcurrentHashMap<Int, kotlinx.coroutines.CompletableDeferred<Unit>>()
     /** fileId -> transfer id, for download progress. */
     private val downloadFileIds = ConcurrentHashMap<Int, String>()
+    /**
+     * fileId -> byte offset of its part inside the whole file.
+     *
+     * `updateFile` only reports how much of *one part* has arrived. Without this
+     * offset every part restarts progress at zero, so a multi-part file looked like
+     * it was starting over instead of advancing.
+     */
+    private val downloadPartOffsets = ConcurrentHashMap<Int, Long>()
+    /** transfer id -> bytes already finished by earlier parts (downloads). */
+    private val downloadBaseBytes = ConcurrentHashMap<String, Long>()
+    /** transfer id -> denominator for the progress bar: the whole file's bytes. */
+    private val downloadTotalBytes = ConcurrentHashMap<String, Long>()
+    /** transfer id -> bytes already finished by earlier parts (uploads). */
+    private val uploadBaseBytes = ConcurrentHashMap<String, Long>()
 
     /**
      * Temporary message id -> waiter for the permanent id.
@@ -660,21 +678,64 @@ class TelegramSession(
         if (uploadTransfer != null && remote != null) {
             val uploaded = Td.getLong(remote, "uploadedSize")
             val active = Td.getBool(remote, "isUploadingActive")
-            emitProgress(uploadTransfer, path.substringAfterLast('/'), TransferDirection.UPLOAD, uploaded, total)
+            // Same accounting as downloads: bytes of this part plus what the
+            // earlier parts already finished, so the bar keeps moving forward.
+            val base = uploadBaseBytes[uploadTransfer] ?: 0L
+            val whole = (base + uploaded.coerceAtLeast(0L)).coerceAtLeast(base)
+            emitProgress(
+                id = uploadTransfer,
+                name = path.substringAfterLast('/'),
+                direction = TransferDirection.UPLOAD,
+                bytes = whole,
+                total = maxOf(base + total, whole)
+            )
             if (!active && uploaded >= total && total > 0) uploadPathIndex.remove(path)
         }
 
         // Download progress is matched by file id.
         val downloadTransfer = downloadFileIds[file.id]
         if (downloadTransfer != null) {
-            emitProgress(downloadTransfer, path.substringAfterLast('/'), TransferDirection.DOWNLOAD, downloaded, total)
+            // TDLib reports bytes for *this part* only, so add the offset of the
+            // part inside the whole file plus everything earlier parts finished.
+            val relative = downloaded.coerceAtLeast(0L)
+            val partOffset = downloadPartOffsets[file.id] ?: 0L
+            val base = downloadBaseBytes[downloadTransfer] ?: 0L
+            val whole = (base + partOffset + relative).coerceAtLeast(base)
+            // The denominator must be the whole file, not the current part.
+            // Using base + partSize here made the bar hit 100% at every part
+            // boundary and then jump backwards on the next part.
+            val wholeTotal = downloadTotalBytes[downloadTransfer]
+                ?: maxOf(whole, total)
+            emitProgress(
+                id = downloadTransfer,
+                name = path.substringAfterLast('/'),
+                direction = TransferDirection.DOWNLOAD,
+                bytes = whole.coerceAtMost(wholeTotal),
+                total = wholeTotal
+            )
         }
         if (completed) {
             downloadWaiters.remove(file.id)?.complete(Unit)
         }
     }
 
-    private fun emitProgress(id: String, name: String, direction: String, bytes: Long, total: Long) {
+    /**
+     * Publishes one progress tick.
+     *
+     * [progress] is the single source of truth for percent-complete; the repository
+     * persists it with a targeted `UPDATE` so a tick cannot overwrite the transfer's
+     * `driveFileId` / `sourceUri` (a full `upsert` would, which is why retry used to
+     * lose its file and why the bar never moved).
+     */
+    private fun emitProgress(
+        id: String,
+        name: String,
+        direction: String,
+        bytes: Long,
+        total: Long,
+        partIndex: Int = 1,
+        partCount: Int = 1
+    ) {
         _progress.tryEmit(
             TransferProgress(
                 transferId = id,
@@ -682,8 +743,8 @@ class TelegramSession(
                 direction = direction,
                 bytesTransferred = bytes,
                 totalBytes = total,
-                partIndex = 1,
-                partCount = 1
+                partIndex = partIndex,
+                partCount = partCount
             )
         )
     }
@@ -742,6 +803,17 @@ class TelegramSession(
 
             val parts = split(payload, work)
             val messageIds = LongArray(parts.size)
+            // Give the Transfers row a denominator before any byte moves, so the
+            // bar renders instead of the row appearing already finished.
+            emitProgress(
+                id = transferId,
+                name = name,
+                direction = TransferDirection.UPLOAD,
+                bytes = 0L,
+                total = source.length(),
+                partIndex = 0,
+                partCount = parts.size
+            )
             val header = ChunkManifest(
                 fileId = fileId,
                 originalName = name,
@@ -757,9 +829,14 @@ class TelegramSession(
             // header; every part carries its own index + hash.
             val headerCaption = ChunkManifest.encodeHeader(header)
 
+            var uploadedSoFar = 0L
+            uploadBaseBytes[transferId] = 0L
             for (index in parts.indices) {
                 if (cancelledTransfers.containsKey(transferId)) throw TransferCancelledException()
                 val part = parts[index]
+                // Bytes of the parts before this one, so progress keeps climbing
+                // instead of restarting from zero for every part.
+                uploadBaseBytes[transferId] = uploadedSoFar
                 uploadPathIndex[part.absolutePath] = transferId
                 val caption = if (index == 0) headerCaption
                     else ChunkManifest.encodePart(index, sha256(part), fileId)
@@ -775,8 +852,18 @@ class TelegramSession(
                 // The id returned above is temporary while the document uploads;
                 // only the id from updateMessageSendSucceeded can be fetched later.
                 messageIds[index] = awaitMessageId(message.id, SEND_TIMEOUT_MS)
-                emitProgress(transferId, name, TransferDirection.UPLOAD, (index + 1).toLong(), parts.size.toLong())
+                uploadedSoFar += part.length()
+                emitProgress(
+                    id = transferId,
+                    name = name,
+                    direction = TransferDirection.UPLOAD,
+                    bytes = uploadedSoFar.coerceAtMost(source.length()),
+                    total = source.length(),
+                    partIndex = index + 1,
+                    partCount = parts.size
+                )
             }
+            uploadBaseBytes.remove(transferId)
 
             val entity = DriveFileEntity(
                 id = fileId,
@@ -809,6 +896,7 @@ class TelegramSession(
             running.remove(transferId)
             cancelledTransfers.remove(transferId)
             uploadPathIndex.entries.removeAll { it.value == transferId }
+            uploadBaseBytes.remove(transferId)
             work.deleteRecursively()
         }
     }
@@ -938,10 +1026,26 @@ class TelegramSession(
                 )
             )
             running[transferId] = true
+            downloadBaseBytes[transferId] = 0L
 
             val manifest = readManifest(entity)
                 ?: throw IllegalStateException("Storage manifest is missing for ${entity.name}")
             repairMessageIds(entity, manifest)
+            // Report the real payload size up front (the sum of the parts), so the
+            // bar has a denominator even before the first byte of a part arrives.
+            val payloadTotal = manifest.parts.sumOf { it.size }.takeIf { it > 0 } ?: entity.sizeBytes
+            // Fallback denominator only; downloadPart refines it with each part's
+            // real size from TDLib, which is exact even for encrypted files.
+            downloadTotalBytes[transferId] = payloadTotal
+            emitProgress(
+                id = transferId,
+                name = entity.name,
+                direction = TransferDirection.DOWNLOAD,
+                bytes = 0L,
+                total = payloadTotal,
+                partIndex = 0,
+                partCount = manifest.parts.size
+            )
             val partFiles = ArrayList<File>(manifest.parts.size)
             for (part in manifest.parts) {
                 if (cancelledTransfers.containsKey(transferId)) throw TransferCancelledException()
@@ -988,6 +1092,8 @@ class TelegramSession(
         } finally {
             running.remove(transferId)
             cancelledTransfers.remove(transferId)
+            downloadBaseBytes.remove(transferId)
+            downloadTotalBytes.remove(transferId)
             work.deleteRecursively()
         }
     }
@@ -1216,6 +1322,10 @@ class TelegramSession(
         val waiter = kotlinx.coroutines.CompletableDeferred<Unit>()
         downloadWaiters[fileId] = waiter
         downloadFileIds[fileId] = transferId
+        // Byte offset of this part inside the whole file. TDLib's downloadedSize is
+        // per part, so without the offset a multi-part download showed the bar
+        // resetting to zero at every part boundary.
+        downloadPartOffsets[fileId] = downloadBaseBytes[transferId] ?: 0L
         try {
             val file = sendAs<TdApi.File>(
                 "DownloadFile",
@@ -1237,6 +1347,7 @@ class TelegramSession(
         } finally {
             downloadWaiters.remove(fileId)
             downloadFileIds.remove(fileId)
+            downloadPartOffsets.remove(fileId)
         }
 
         val finished = sendAs<TdApi.File>("GetFile", "fileId" to fileId)
@@ -1248,7 +1359,25 @@ class TelegramSession(
         check(part.sha256.isBlank() || sha256(target).equals(part.sha256, ignoreCase = true)) {
             "Part ${part.index + 1} of $name failed its checksum"
         }
-        emitProgress(transferId, name, TransferDirection.DOWNLOAD, (part.index + 1).toLong(), manifest.parts.size.toLong())
+        // Advance the base by the real size of this part so the next part's
+        // progress continues from here instead of starting again at zero.
+        downloadBaseBytes[transferId] = (downloadBaseBytes[transferId] ?: 0L) + target.length()
+        // Grow the denominator by this part's real size. TDLib's own `size` is
+        // authoritative (the manifest's per-part sizes are 0 after a rescan), and
+        // never letting the total shrink keeps the bar from moving backwards.
+        val partSize = Td.getLong(finished, "size").takeIf { it > 0 } ?: target.length()
+        val previousTotal = downloadTotalBytes[transferId] ?: 0L
+        val grownTotal = (downloadBaseBytes[transferId] ?: 0L) + partSize
+        downloadTotalBytes[transferId] = maxOf(previousTotal, grownTotal)
+        emitProgress(
+            id = transferId,
+            name = name,
+            direction = TransferDirection.DOWNLOAD,
+            bytes = downloadBaseBytes[transferId] ?: 0L,
+            total = maxOf(downloadTotalBytes[transferId] ?: 0L, downloadBaseBytes[transferId] ?: 0L),
+            partIndex = part.index + 1,
+            partCount = manifest.parts.size
+        )
         return target
     }
 
@@ -1453,6 +1582,9 @@ class TelegramSession(
          * to cover the server round-trip.
          */
         private const val SEND_TIMEOUT_MS = 2L * 60 * 1000
+
+        /** Minimum gap between persisted progress rows for one transfer. */
+        private const val PROGRESS_WRITE_INTERVAL_MS = 250L
 
         /** How many history pages to walk when rebuilding a lost manifest. */
         private const val RESCAN_PAGES = 20
