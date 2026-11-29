@@ -34,31 +34,21 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 
 /**
  * The launch screen shown while TeleDrive starts up.
  *
- * It is deliberately thin: it displays a real status line that the caller drives
- * from the actual start-up state ([status]), never a fake progress percentage. Once
- * the app is genuinely ready, [onFinished] is called and the real UI takes over.
- *
- * [minimumMillis] exists only so a fast start does not produce a flicker; it is a
- * *minimum*, not a delay that hides slow work.
+ * It is deliberately thin and *purely presentational*: it displays a real status
+ * line that the caller drives from the actual start-up state ([status]), never a
+ * fake progress percentage. It has no timer of its own, so who sees it and for how
+ * long is decided solely by the caller's real state — a splash that dismissed
+ * itself on a clock would be decoration, not a loading screen.
  */
 @Composable
-fun SplashScreen(
-    status: String,
-    onFinished: () -> Unit,
-    minimumMillis: Long = 900
-) {
+fun SplashScreen(status: String) {
     // Fade and scale in once, so the logo does not pop.
     var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        appeared = true
-        delay(minimumMillis)
-        onFinished()
-    }
+    LaunchedEffect(Unit) { appeared = true }
     val transition = rememberInfiniteTransition(label = "splash")
     val pulse by transition.animateFloat(
         initialValue = 0.96f,
