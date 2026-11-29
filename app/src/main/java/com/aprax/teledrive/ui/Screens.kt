@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
@@ -20,19 +21,19 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,12 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aprax.teledrive.data.local.DriveFileEntity
-import com.aprax.teledrive.data.local.TransferDirection
 import com.aprax.teledrive.data.local.TransferEntity
-import com.aprax.teledrive.data.local.TransferState
 import com.aprax.teledrive.data.telegram.AuthState
 import com.aprax.teledrive.data.telegram.ConnectionState
 import com.aprax.teledrive.data.telegram.StorageState
@@ -76,6 +74,7 @@ fun HomeRoute(
     credentialsError: String?,
     onCreateChannel: () -> Unit,
     onUseChannel: (Long) -> Unit,
+    onOpen: (DriveFileEntity) -> Unit,
     onDownload: (DriveFileEntity) -> Unit,
     onDelete: (DriveFileEntity) -> Unit,
     onRename: (DriveFileEntity, String) -> Unit
@@ -144,7 +143,16 @@ fun HomeRoute(
                     item { EmptyState("No files yet", "Upload your first file to see it here.", Icons.Default.CloudUpload) }
                 } else {
                     items(files.take(5)) { file ->
-                        FileRow(file, onDownload = onDownload, onDelete = onDelete, onRename = onRename)
+                        FileRow(
+                            file = file,
+                            selectionMode = false,
+                            selected = false,
+                            onOpen = onOpen,
+                            onToggle = { },
+                            onDownload = onDownload,
+                            onDelete = onDelete,
+                            onRename = onRename
+                        )
                     }
                 }
                 item {
@@ -210,14 +218,20 @@ private fun statusLine(auth: AuthState, connection: ConnectionState, storage: St
 fun FilesRoute(
     auth: AuthState,
     files: List<DriveFileEntity>,
-    busy: Boolean,
-    onPickFile: () -> Unit,
+    onOpen: (DriveFileEntity) -> Unit,
     onDownload: (DriveFileEntity) -> Unit,
     onDelete: (DriveFileEntity) -> Unit,
-    onRename: (DriveFileEntity, String) -> Unit
+    onRename: (DriveFileEntity, String) -> Unit,
+    onDownloadMany: (List<DriveFileEntity>) -> Unit,
+    onDeleteMany: (List<DriveFileEntity>) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(FilesFilter.All) }
+
+    // Multi-select lives here: long-pressing a row adds it and shows the checkboxes.
+    // An empty set means "normal" mode, so there is no separate flag to keep in sync.
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     // Filtering happens in the composition: the list is already in memory, and a
     // search that round-trips through the database would lag behind each keystroke.
@@ -236,9 +250,18 @@ fun FilesRoute(
         }
     }
 
+    // A file can vanish (deleted elsewhere, or filtered out); drop those ids so the
+    // action bar never acts on rows that are no longer on screen.
+    val selectedFiles = remember(visible, selectedIds) { visible.filter { it.id in selectedIds } }
+    val selectionMode = selectedFiles.isNotEmpty()
+
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
-            ScreenHeader("My Drive", "${files.size} file(s) in your Telegram storage")
+            ScreenHeader(
+                "My Drive",
+                if (selectionMode) "${selectedFiles.size} selected"
+                else "${files.size} file(s) in your Telegram storage"
+            )
             Spacer(Modifier.height(16.dp))
         }
         if (auth is AuthState.Ready && files.isNotEmpty()) {
@@ -250,17 +273,37 @@ fun FilesRoute(
                 )
                 Spacer(Modifier.height(12.dp))
             }
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilesFilter.entries.forEach { option ->
-                        DriveFilterChip(
-                            label = option.label,
-                            selected = selectedFilter == option,
-                            onClick = { selectedFilter = option }
-                        )
+            if (selectionMode) {
+                item {
+                    SelectionActions(
+                        count = selectedFiles.size,
+                        allSelected = selectedFiles.size == visible.size,
+                        onSelectAll = {
+                            selectedIds = if (selectedFiles.size == visible.size) {
+                                emptySet()
+                            } else {
+                                visible.map { it.id }.toSet()
+                            }
+                        },
+                        onDownload = { onDownloadMany(selectedFiles) },
+                        onDelete = { confirmDelete = true },
+                        onCancel = { selectedIds = emptySet() }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+            } else {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilesFilter.entries.forEach { option ->
+                            DriveFilterChip(
+                                label = option.label,
+                                selected = selectedFilter == option,
+                                onClick = { selectedFilter = option }
+                            )
+                        }
                     }
                 }
             }
@@ -268,23 +311,99 @@ fun FilesRoute(
         if (auth !is AuthState.Ready) {
             item { EmptyState("Not connected", "Sign in on the Home tab to see your files.", Icons.Default.FolderOpen) }
         } else if (files.isEmpty()) {
+            // The bottom Upload button is the single way in from here, so the
+            // empty state stays a hint instead of a second upload control.
             item {
-                EmptyState("No files yet", "Tap the upload button to add your first file.", Icons.Default.FolderOpen)
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = onPickFile, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.CloudUpload, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Upload a file")
-                }
+                EmptyState(
+                    "No files yet",
+                    "Tap Upload at the bottom of the screen to add your first file.",
+                    Icons.Default.FolderOpen
+                )
             }
         } else if (visible.isEmpty()) {
             item { EmptyState("No matches", "Nothing here matches your search or filter.", Icons.Default.FolderOpen) }
         } else {
-            items(visible) { file ->
-                FileRow(file, onDownload = onDownload, onDelete = onDelete, onRename = onRename)
+            items(visible, key = { it.id }) { file ->
+                FileRow(
+                    file = file,
+                    selectionMode = selectionMode,
+                    selected = file.id in selectedIds,
+                    onOpen = onOpen,
+                    onToggle = {
+                        selectedIds = if (file.id in selectedIds) selectedIds - file.id
+                        else selectedIds + file.id
+                    },
+                    onDownload = onDownload,
+                    onDelete = onDelete,
+                    onRename = onRename
+                )
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${selectedFiles.size} file(s)?") },
+            text = {
+                Text(
+                    "The stored messages are removed from your Telegram channel. " +
+                        "This cannot be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        val doomed = selectedFiles
+                        selectedIds = emptySet()
+                        onDeleteMany(doomed)
+                    }
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+/** Bar shown while files are picked: count, then the bulk actions. */
+@Composable
+private fun SelectionActions(
+    count: Int,
+    allSelected: Boolean,
+    onSelectAll: () -> Unit,
+    onDownload: () -> Unit,
+    onDelete: () -> Unit,
+    onCancel: () -> Unit
+) {
+    AppCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onCancel) {
+                Icon(Icons.Default.Close, contentDescription = "Exit selection")
+            }
+            Text(
+                "$count selected",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onSelectAll) {
+                Text(if (allSelected) "None" else "All")
+            }
+            IconButton(onClick = onDownload) {
+                Icon(Icons.Default.Download, contentDescription = "Download selected")
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "Delete selected",
+                    tint = MaterialTheme.colorScheme.error
+                )
+            }
+        }
     }
 }
 
@@ -299,6 +418,10 @@ private enum class FilesFilter(val label: String) {
 @Composable
 private fun FileRow(
     file: DriveFileEntity,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onOpen: (DriveFileEntity) -> Unit,
+    onToggle: () -> Unit,
     onDownload: (DriveFileEntity) -> Unit,
     onDelete: (DriveFileEntity) -> Unit,
     onRename: (DriveFileEntity, String) -> Unit
@@ -317,12 +440,27 @@ private fun FileRow(
             append(formatRelative(file.updatedAt))
             if (file.isEncrypted) append(" · encrypted")
         },
+        // Selection mode is sticky once entered: a plain tap then toggles the row
+        // instead of opening a preview, which is what Drive does.
+        selected = selected,
+        leading = if (selectionMode) {
+            { SelectionMark(selected) }
+        } else {
+            null
+        },
+        onClick = { if (selectionMode) onToggle() else onOpen(file) },
+        onLongClick = onToggle,
         trailing = {
             Box {
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Default.MoreVert, "More actions")
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Preview") },
+                        leadingIcon = { Icon(Icons.Default.OpenInNew, null) },
+                        onClick = { menu = false; onOpen(file) }
+                    )
                     DropdownMenuItem(
                         text = { Text("Download") },
                         leadingIcon = { Icon(Icons.Default.Download, null) },
