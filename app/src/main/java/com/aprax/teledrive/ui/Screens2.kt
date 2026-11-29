@@ -194,7 +194,9 @@ fun SettingsRoute(
     updateState: UpdateState,
     onCheckUpdate: () -> Unit,
     onDownloadUpdate: () -> Unit,
-    onInstallUpdate: (java.io.File) -> Unit
+    onInstallUpdate: (java.io.File) -> Unit,
+    onCancelUpdate: () -> Unit,
+    onOpenInstallSettings: () -> Unit
 ) {
     var confirmLogout by remember { mutableStateOf(false) }
     // Re-evaluated when credentials appear/disappear, so saving a pair swaps the
@@ -331,11 +333,17 @@ fun SettingsRoute(
                         }
                     }
 
-                    is UpdateState.Downloading -> Text(
-                        "Downloading the update… it keeps running in the background.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    is UpdateState.Downloading -> {
+                        Text(
+                            "Downloading the update… it keeps running in the background.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = onCancelUpdate, modifier = Modifier.fillMaxWidth()) {
+                            Text("Cancel download")
+                        }
+                    }
 
                     is UpdateState.ReadyToInstall -> {
                         Text(
@@ -349,13 +357,22 @@ fun SettingsRoute(
                             onClick = { onInstallUpdate(updateState.apk) },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Install update") }
+                        TextButton(onClick = onOpenInstallSettings, modifier = Modifier.fillMaxWidth()) {
+                            Text("Allow installs from this app")
+                        }
                     }
 
-                    is UpdateState.Failed -> Text(
-                        updateState.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
+                    is UpdateState.Failed -> {
+                        Text(
+                            updateState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = onCancelUpdate, modifier = Modifier.fillMaxWidth()) {
+                            Text("Start over")
+                        }
+                    }
 
                     else -> Text(
                         "Android installs a new build over this one, so nothing has to be " +
