@@ -650,15 +650,32 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
         // Only trust a cached thumbnail that belongs to this exact file.
         val thumbnail = thumbnailState?.takeIf { it.first == showing.id }?.second
         if (live != null) {
-            PreviewDialog(
-                file = live,
-                localCopy = local,
-                thumbnail = thumbnail,
-                loadingThumbnail = thumbnailLoading && thumbnail == null,
-                onDownload = { vm.download(live) },
-                onOpenExternally = { local?.let { vm.openExternally(it) } },
-                onDismiss = { previewFile = null }
-            )
+            val kind = fileKindOf(live.name, live.mimeType)
+            val isMedia = kind == FileKind.Image || kind == FileKind.Video
+            if (isMedia) {
+                // Media gets the whole window: a photo squeezed into a 240 dp dialog
+                // box is a thumbnail, and a video needs a player, not a still frame.
+                FullScreenViewer(
+                    file = live,
+                    kind = kind,
+                    localCopy = local,
+                    thumbnail = thumbnail,
+                    loadingThumbnail = thumbnailLoading && thumbnail == null,
+                    onDownload = { vm.download(live) },
+                    onOpenExternally = { local?.let { vm.openExternally(it) } },
+                    onDismiss = { previewFile = null }
+                )
+            } else {
+                PreviewDialog(
+                    file = live,
+                    localCopy = local,
+                    thumbnail = thumbnail,
+                    loadingThumbnail = thumbnailLoading && thumbnail == null,
+                    onDownload = { vm.download(live) },
+                    onOpenExternally = { local?.let { vm.openExternally(it) } },
+                    onDismiss = { previewFile = null }
+                )
+            }
         }
     }
 }
