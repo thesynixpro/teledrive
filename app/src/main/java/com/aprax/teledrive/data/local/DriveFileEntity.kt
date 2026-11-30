@@ -56,4 +56,3 @@ data class DriveFileEntity(
     /** When the row entered the trash, so the screen can sort by deletion time. */
     val trashedAt: Long? = null
 )
-[exit code: 0
