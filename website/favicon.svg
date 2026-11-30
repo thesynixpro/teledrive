@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="TeleDrive - Aprax">
+  <rect width="32" height="32" rx="16" fill="#0B57D0"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16 22V10"/>
+    <path d="m11 15 5-5 5 5"/>
+    <path d="M9 22v2.5A1.5 1.5 0 0 0 10.5 26h11A1.5 1.5 0 0 0 23 24.5V22"/>
+  </g>
+</svg>
