@@ -6,32 +6,145 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * Queries over the local metadata index.
+ *
+ * Every observable list here excludes trashed rows by default: the trash has its
+ * own query, and a soft-deleted file must not reappear in the drive. Trashed rows
+ * are only ever returned by [observeTrash].
+ */
 @Dao
 interface DriveFileDao {
 
-    @Query("SELECT * FROM drive_files WHERE parentFolderId IS NULL ORDER BY updatedAt DESC")
-    fun observeRootFiles(): Flow<List<DriveFileEntity>>
+    // ------------------------------------------------------------------- lists
 
-    @Query("SELECT * FROM drive_files ORDER BY updatedAt DESC")
+    @Query(
+        """
+        SELECT * FROM drive_files
+        WHERE parentFolderId IS NULL AND isTrashed = 0
+        ORDER BY isFolder DESC, name COLLATE NOCASE ASC
+        """
+    )
+    fun observeRootItems(): Flow<List<DriveFileEntity>>
+
+    @Query("SELECT * FROM drive_files WHERE isTrashed = 0 ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<DriveFileEntity>>
 
-    @Query("SELECT * FROM drive_files WHERE name LIKE '%' || :query || '%' ORDER BY updatedAt DESC")
+    @Query(
+        """
+        SELECT * FROM drive_files
+        WHERE parentFolderId = :parentId AND isTrashed = 0
+        ORDER BY isFolder DESC, name COLLATE NOCASE ASC
+        """
+    )
+    fun observeChildren(parentId: String): Flow<List<DriveFileEntity>>
+
+    @Query("SELECT * FROM drive_files WHERE isFavorite = 1 AND isTrashed = 0 ORDER BY isFolder DESC, name COLLATE NOCASE ASC")
+    fun observeFavorites(): Flow<List<DriveFileEntity>>
+
+    @Query("SELECT * FROM drive_files WHERE isTrashed = 1 ORDER BY trashedAt DESC")
+    fun observeTrash(): Flow<List<DriveFileEntity>>
+
+    /**
+     * Every folder row in the index, for the "Move to..." destination picker.
+     *
+     * Deliberately unfiltered by parent: the picker needs the whole tree, and it
+     * lays the rows out itself.
+     */
+    @Query("SELECT * FROM drive_files WHERE isFolder = 1 AND isTrashed = 0 ORDER BY name COLLATE NOCASE ASC")
+    fun observeFolders(): Flow<List<DriveFileEntity>>
+
+    /** One-shot read of the trash, for the "empty trash" sweep. */
+    @Query("SELECT * FROM drive_files WHERE isTrashed = 1 ORDER BY trashedAt DESC")
+    suspend fun trashedSnapshot(): List<DriveFileEntity>
+
+    @Query("SELECT * FROM drive_files WHERE isTrashed = 0 ORDER BY updatedAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<DriveFileEntity>>
+
+    @Query(
+        """
+        SELECT * FROM drive_files
+        WHERE isTrashed = 0 AND name LIKE '%' || :query || '%'
+        ORDER BY isFolder DESC, name COLLATE NOCASE ASC
+        """
+    )
     fun search(query: String): Flow<List<DriveFileEntity>>
+
+    // ------------------------------------------------------------------ lookups
 
     @Query("SELECT * FROM drive_files WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): DriveFileEntity?
 
-    @Query("SELECT * FROM drive_files WHERE parentFolderId = :parentId ORDER BY updatedAt DESC")
-    fun observeChildren(parentId: String): Flow<List<DriveFileEntity>>
+    @Query("SELECT * FROM drive_files WHERE parentFolderId = :parentId AND isTrashed = 0")
+    suspend fun childrenOf(parentId: String): List<DriveFileEntity>
 
-    @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM drive_files")
+    /**
+     * Every row below [rootId], including nested folders, collected with a
+     * recursive CTE. A folder can be nested arbitrarily deep, so walking the tree
+     * query-by-query would be both slower and racy; SQLite does it in one pass.
+     */
+    @Query(
+        """
+        WITH RECURSIVE sub(id) AS (
+            SELECT id FROM drive_files WHERE parentFolderId = :rootId
+            UNION ALL
+            SELECT f.id FROM drive_files f JOIN sub ON f.parentFolderId = sub.id
+        )
+        SELECT * FROM drive_files WHERE id IN (SELECT id FROM sub)
+        """
+    )
+    suspend fun descendantsOf(rootId: String): List<DriveFileEntity>
+
+    /** Ids of [rootId] and everything beneath it, used for folder deletion. */
+    @Query(
+        """
+        WITH RECURSIVE sub(id) AS (
+            SELECT :rootId
+            UNION ALL
+            SELECT f.id FROM drive_files f JOIN sub ON f.parentFolderId = sub.id
+        )
+        SELECT id FROM sub
+        """
+    )
+    suspend fun subtreeIds(rootId: String): List<String>
+
+    /** A folder name already used in [parentId], for the "New folder" dialog. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM drive_files
+        WHERE (:parentId IS NULL OR parentFolderId = :parentId)
+          AND name = :name AND isTrashed = 0
+        """
+    )
+    suspend fun countNamed(parentId: String?, name: String): Int
+
+    // ------------------------------------------------------------------- stats
+
+    @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM drive_files WHERE isTrashed = 0")
     fun observeTotalSize(): Flow<Long>
 
-    @Query("SELECT COUNT(*) FROM drive_files")
+    @Query("SELECT COUNT(*) FROM drive_files WHERE isTrashed = 0")
     fun observeCount(): Flow<Int>
 
-    @Query("SELECT * FROM drive_files ORDER BY updatedAt DESC LIMIT :limit")
-    fun observeRecent(limit: Int): Flow<List<DriveFileEntity>>
+    @Query("SELECT COUNT(*) FROM drive_files WHERE isFolder = 1 AND isTrashed = 0")
+    fun observeFolderCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM drive_files WHERE isFavorite = 1 AND isTrashed = 0")
+    fun observeFavoriteCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM drive_files WHERE isTrashed = 1")
+    fun observeTrashCount(): Flow<Int>
+
+    /** Sum of one content type, so the Home screen can draw a real breakdown. */
+    @Query(
+        """
+        SELECT COALESCE(SUM(sizeBytes), 0) FROM drive_files
+        WHERE isTrashed = 0 AND isFolder = 0 AND mimeType LIKE :mimePrefix || '%'
+        """
+    )
+    fun observeSizeOfType(mimePrefix: String): Flow<Long>
+
+    // ------------------------------------------------------------------ writes
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(file: DriveFileEntity)
@@ -39,6 +152,18 @@ interface DriveFileDao {
     @Query("UPDATE drive_files SET name = :name, updatedAt = :updatedAt WHERE id = :id")
     suspend fun rename(id: String, name: String, updatedAt: Long)
 
+    @Query("UPDATE drive_files SET parentFolderId = :parentId, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setParent(id: String, parentId: String?, updatedAt: Long)
+
+    @Query("UPDATE drive_files SET isFavorite = :favorite, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setFavorite(id: String, favorite: Boolean, updatedAt: Long)
+
+    @Query("UPDATE drive_files SET isTrashed = :trashed, trashedAt = :trashedAt WHERE id IN (:ids)")
+    suspend fun setTrashed(ids: List<String>, trashed: Boolean, trashedAt: Long?)
+
     @Query("DELETE FROM drive_files WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM drive_files WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
 }
