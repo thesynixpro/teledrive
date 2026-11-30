@@ -48,11 +48,25 @@ class DriveRepository(
     val credentialSource = session.credentialSource
 
     val files: Flow<List<DriveFileEntity>> = fileDao.observeAll()
+    val rootItems: Flow<List<DriveFileEntity>> = fileDao.observeRootItems()
+    val favoriteItems: Flow<List<DriveFileEntity>> = fileDao.observeFavorites()
+    val trashedItems: Flow<List<DriveFileEntity>> = fileDao.observeTrash()
+    /** Every folder row, for the "Move to..." picker. */
+    val allFolders: Flow<List<DriveFileEntity>> = fileDao.observeFolders()
     val recentFiles: Flow<List<DriveFileEntity>> = fileDao.observeRecent(20)
     val transfers: Flow<List<TransferEntity>> = transferDao.observeAll()
     val activeTransfers: Flow<List<TransferEntity>> = transferDao.observeActive()
     val totalSize: Flow<Long> = fileDao.observeTotalSize()
     val fileCount: Flow<Int> = fileDao.observeCount()
+    val folderCount: Flow<Int> = fileDao.observeFolderCount()
+    val favoriteCount: Flow<Int> = fileDao.observeFavoriteCount()
+    val trashCount: Flow<Int> = fileDao.observeTrashCount()
+
+    /** Bytes per content family, for the Home screen's real storage breakdown. */
+    val imageSize: Flow<Long> = fileDao.observeSizeOfType("image/")
+    val videoSize: Flow<Long> = fileDao.observeSizeOfType("video/")
+    val audioSize: Flow<Long> = fileDao.observeSizeOfType("audio/")
+    val documentSize: Flow<Long> = fileDao.observeSizeOfType("application/")
 
     /** transfer id -> last progress write, so ticks are coalesced instead of flooding. */
     private val lastProgressPersist = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -139,6 +153,7 @@ class DriveRepository(
     suspend fun uploadDocument(
         uri: Uri,
         encrypt: Boolean,
+        parentFolderId: String? = null,
         onTransferUpdate: (TransferEntity) -> Unit
     ): DriveFileEntity = withContext(Dispatchers.IO) {
         val meta = readMetadata(uri)
@@ -164,7 +179,7 @@ class DriveRepository(
         transferDao.upsert(transfer)
 
         try {
-            session.upload(
+            val uploaded = session.upload(
                 source = staging,
                 name = meta.name,
                 mimeType = meta.mimeType,
@@ -174,6 +189,15 @@ class DriveRepository(
             ) { update ->
                 scope.launch { transferDao.upsert(update) }
                 onTransferUpdate(update)
+            }
+            // File the upload into the folder the user is standing in. Done here
+            // rather than inside the session so TDLib never has to know about the
+            // local index, and so the row is already parented when the list redraws.
+            if (parentFolderId != null) {
+                fileDao.setParent(uploaded.id, parentFolderId, System.currentTimeMillis())
+                uploaded.copy(parentFolderId = parentFolderId)
+            } else {
+                uploaded
             }
         } finally {
             staging.delete()
@@ -296,7 +320,64 @@ class DriveRepository(
             .apply()
     }
 
-    suspend fun deleteFile(entity: DriveFileEntity) = runAction {
+    /**
+     * Moves a file or folder to the trash.
+     *
+     * Nothing is deleted from Telegram here, which is what makes the trash real
+     * rather than a label: the row is only flagged, so restoring is instant and
+     * costs no network. The messages are removed by [emptyTrash] or
+     * [deletePermanently]. A folder keeps its children untouched, because the list
+     * queries already hide anything whose ancestor is trashed.
+     */
+    suspend fun moveToTrash(entity: DriveFileEntity) = runAction {
+        val ids = if (entity.isFolder) {
+            // Flag the subtree as well: a child whose parent is trashed is already
+            // hidden, but flagging it makes restoring the folder a single update and
+            // stops the trash list from having to walk the tree.
+            (fileDao.subtreeIds(entity.id) + entity.id).distinct()
+        } else {
+            listOf(entity.id)
+        }
+        fileDao.setTrashed(ids, trashed = true, trashedAt = System.currentTimeMillis())
+    }
+
+    /** Moves several items to the trash in one write. */
+    suspend fun moveManyToTrash(entities: List<DriveFileEntity>) = runAction {
+        val ids = ArrayList<String>(entities.size)
+        entities.forEach { entity ->
+            if (entity.isFolder) {
+                ids.addAll(fileDao.subtreeIds(entity.id))
+            }
+            ids.add(entity.id)
+        }
+        if (ids.isEmpty()) return@runAction
+        fileDao.setTrashed(ids.distinct(), trashed = true, trashedAt = System.currentTimeMillis())
+    }
+
+    /** Puts a trashed row (and a folder's subtree) back where it came from. */
+    suspend fun restore(entity: DriveFileEntity) = runAction {
+        val ids = if (entity.isFolder) {
+            (fileDao.subtreeIds(entity.id) + entity.id).distinct()
+        } else {
+            listOf(entity.id)
+        }
+        fileDao.setTrashed(ids, trashed = false, trashedAt = null)
+    }
+
+    /**
+     * Deletes one row for good.
+     *
+     * A folder has no Telegram messages of its own, so removing its row is the whole
+     * operation once its children are gone. A file hands its message ids to TDLib
+     * first; if that fails the row stays, so the index never claims a deletion that
+     * did not happen.
+     */
+    suspend fun deletePermanently(entity: DriveFileEntity) = runAction {
+        if (entity.isFolder) {
+            val ids = (fileDao.subtreeIds(entity.id) + entity.id).distinct()
+            fileDao.deleteByIds(ids)
+            return@runAction
+        }
         try {
             session.deleteFile(entity)
             fileDao.deleteById(entity.id)
@@ -306,11 +387,118 @@ class DriveRepository(
         }
     }
 
+    /**
+     * Empty the trash: really deletes every trashed file from the channel, then
+     * drops the rows. Individual failures are counted and reported rather than
+     * aborting the whole sweep, so one stuck message cannot wedge the trash.
+     *
+     * @return the number of items that could not be removed.
+     */
+    suspend fun emptyTrash(): Int = withContext(Dispatchers.IO) {
+        val doomed = fileDao.trashedSnapshot()
+        var failed = 0
+        doomed.forEach { entity ->
+            if (entity.isFolder) {
+                fileDao.deleteById(entity.id)
+            } else {
+                try {
+                    session.deleteFile(entity)
+                    fileDao.deleteById(entity.id)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "permanent delete failed for ${entity.name}", t)
+                    failed++
+                }
+            }
+        }
+        failed
+    }
+
     suspend fun renameFile(entity: DriveFileEntity, newName: String): DriveFileEntity {
-        val updated = session.renameFile(entity, newName)
+        require(newName.isNotBlank()) { "Name cannot be empty" }
+        val updated = if (entity.isFolder) {
+            // A folder exists only in the index, so a rename is a local update. The
+            // name is what the folder's own children show as their breadcrumb.
+            entity.copy(name = newName, updatedAt = System.currentTimeMillis())
+        } else {
+            session.renameFile(entity, newName)
+        }
         fileDao.upsert(updated)
         return updated
     }
+
+    /**
+     * Creates a folder row. Folders live only in the index: Telegram has no notion
+     * of a directory, so nothing is uploaded and no message is spent.
+     *
+     * @return the created folder, or null when the name is already used at that
+     * level (the caller shows why instead of silently making a duplicate).
+     */
+    suspend fun createFolder(name: String, parentId: String?): DriveFileEntity? =
+        withContext(Dispatchers.IO) {
+            val trimmed = name.trim()
+            if (trimmed.isEmpty()) return@withContext null
+            if (fileDao.countNamed(parentId, trimmed) > 0) return@withContext null
+            val now = System.currentTimeMillis()
+            val folder = DriveFileEntity(
+                id = java.util.UUID.randomUUID().toString(),
+                name = trimmed,
+                mimeType = FOLDER_MIME,
+                sizeBytes = 0L,
+                telegramChatId = 0L,
+                telegramMessageIds = "",
+                sha256 = "",
+                parentFolderId = parentId,
+                isEncrypted = false,
+                chunkCount = 0,
+                remoteUniqueId = null,
+                createdAt = now,
+                updatedAt = now,
+                isFolder = true
+            )
+            fileDao.upsert(folder)
+            folder
+        }
+
+    /** Moves an item into [parentId] (null = drive root). */
+    suspend fun moveTo(entity: DriveFileEntity, parentId: String?): Boolean =
+        withContext(Dispatchers.IO) {
+            if (entity.id == parentId) return@withContext false
+            // Refuse to move a folder inside itself or one of its descendants, which
+            // would detach the subtree from the root and make it unreachable.
+            if (entity.isFolder && parentId != null) {
+                val descendants = fileDao.subtreeIds(entity.id)
+                if (parentId in descendants) return@withContext false
+            }
+            fileDao.setParent(entity.id, parentId, System.currentTimeMillis())
+            true
+        }
+
+    suspend fun setFavorite(entity: DriveFileEntity, favorite: Boolean) = runAction {
+        fileDao.setFavorite(entity.id, favorite, System.currentTimeMillis())
+    }
+
+    /** Children of [folderId], resolved once so opening a folder is a single read. */
+    suspend fun childrenOf(folderId: String): List<DriveFileEntity> =
+        withContext(Dispatchers.IO) { fileDao.childrenOf(folderId) }
+
+    /** Live children of one folder, collected while the Files screen shows it. */
+    fun childrenFlow(folderId: String): Flow<List<DriveFileEntity>> =
+        fileDao.observeChildren(folderId)
+
+    /** The chain from the root down to [folderId], for the breadcrumb. */
+    suspend fun breadcrumb(folderId: String?): List<DriveFileEntity> =
+        withContext(Dispatchers.IO) {
+            if (folderId == null) return@withContext emptyList()
+            val chain = ArrayList<DriveFileEntity>()
+            var current = fileDao.findById(folderId)
+            var guard = 0
+            while (current != null && guard < MAX_FOLDER_DEPTH) {
+                chain.add(0, current)
+                current = current.parentFolderId?.let { fileDao.findById(it) }
+                guard++
+            }
+            chain
+        }
 
     suspend fun cancelTransfer(transferId: String) {
         session.cancel(transferId)
@@ -383,6 +571,12 @@ class DriveRepository(
 
     private companion object {
         const val TAG = "DriveRepository"
+
+        /** MIME marker that identifies a folder row; it never leaves the index. */
+        const val FOLDER_MIME = "application/vnd.teledrive.folder"
+
+        /** Guard against a corrupt parent chain turning the breadcrumb into a loop. */
+        const val MAX_FOLDER_DEPTH = 64
 
         /** Minimum gap between persisted progress rows for one transfer. */
         const val PROGRESS_PERSIST_INTERVAL_MS = 250L
