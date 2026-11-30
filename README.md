@@ -30,12 +30,20 @@ Telegram TDLib. Files are stored as documents inside a private Telegram channel.
   Videos filter chips; rows carry colour-coded circular file-type avatars. *Gallery*
   is a three-column, date-grouped grid of photos and videos drawn from Telegram's own
   thumbnails, and *Search* answers from the local index across nested folders.
+- **Full-screen media viewer**: tapping a photo or a video opens it over the whole window
+  on a black background instead of in a small dialog. A photo pinch-zooms between 1× and
+  6× and pans once zoomed in; a video that is already on the device plays in place. The
+  bar always says whether what is on screen is the full-quality copy or Telegram's preview,
+  and only the real copy is ever handed to another app. Documents and PDFs keep the inline
+  dialog.
 - **Folders, favourites and a trash** in the local index: create, enter, rename and
   move folders; pin favourites to their own screen; deleting is a soft delete that
   only reaches Telegram once the trash is emptied, so anything can be restored first.
   Restoring a single file also brings back the trashed folders above it, so it never
   comes back invisible. *Delete forever* on a folder deletes the files inside it from
-  the channel too — no message is left behind unreferenced by the index.
+  the channel too — no message is left behind unreferenced by the index. At startup the
+  index is swept once for rows whose folder no longer exists and they are lifted back to
+  the root, so a folder removed by an older build cannot leave files unreachable.
 - **In-app updates**: *Settings → App update* checks the project's GitHub Releases,
   downloads the newest APK and hands it to the system installer. The update installs
   over the current app in place — no uninstall — because every release is signed with
