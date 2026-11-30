@@ -367,21 +367,32 @@ class DriveRepository(
     /**
      * Deletes one row for good.
      *
-     * A folder has no Telegram messages of its own, so once it is empty removing its
-     * row is the whole operation. A folder that still holds something is refused
-     * instead of being dropped together with its children: those children are files
-     * with real Telegram messages, and deleting their rows here would leave the
-     * messages behind in the channel with nothing in the index to reach them.
-     *
      * A file hands its message ids to TDLib first; if that fails the row stays, so
      * the index never claims a deletion that did not happen.
+     *
+     * A folder owns no messages of its own but its subtree does, so "delete forever"
+     * on a folder has to reach the files inside it. Dropping the rows alone would
+     * leave every child's messages sitting in the channel with nothing in the index
+     * left to name them: invisible, undeletable and permanently paid for. The folder
+     * (and its rows) is kept when any child could not be deleted, so the remainder
+     * stays visible in the trash instead of silently becoming an orphan.
      */
     suspend fun deletePermanently(entity: DriveFileEntity) = runAction {
         if (entity.isFolder) {
-            // Only the rows that are not already in the trash count as contents: a
-            // trashed child is a separate delete the user can see and undo.
-            val contents = fileDao.childrenOf(entity.id).size
-            require(contents == 0) { FOLDER_NOT_EMPTY }
+            val contents = fileDao.descendantsOf(entity.id)
+            var failed = 0
+            contents.filterNot { it.isFolder }.forEach { file ->
+                try {
+                    session.deleteFile(file)
+                    fileDao.deleteById(file.id)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "delete failed for ${file.name}", t)
+                    failed++
+                }
+            }
+            if (failed > 0) throw IllegalStateException(folderNotDeleted(failed))
+            // Everything left below is a folder row, which has no messages to remove.
+            contents.forEach { fileDao.deleteById(it.id) }
             fileDao.deleteById(entity.id)
             return@runAction
         }
@@ -399,10 +410,10 @@ class DriveRepository(
      * drops the rows. Individual failures are counted and reported rather than
      * aborting the whole sweep, so one stuck message cannot wedge the trash.
      *
-     * Only a folder that ends up empty loses its row. When a child could not be
-     * deleted the folder is kept, so the child stays reachable in the trash instead
-     * of becoming an orphan: its Telegram messages would still exist with no row
-     * left to name them.
+     * Files are attempted first, then folders deepest-first, and only a folder that
+     * ends up empty loses its row. A folder still holding a surviving child is kept
+     * and counted as failed, so that child never turns into an orphan whose messages
+     * remain in the channel with no row left to name them.
      *
      * @return the number of items that could not be removed.
      */
@@ -410,9 +421,14 @@ class DriveRepository(
         val doomed = fileDao.trashedSnapshot()
         var failed = 0
 
-        // Files first and folders last, so a folder is judged only after every file
-        // under it has been tried. trashedSnapshot() is newest-first, which would
-        // otherwise drop a parent folder before its own children were handled.
+        // Rows of this sweep that must stay because Telegram refused them. childrenOf()
+        // only reports live rows, so a trashed file that survived would be invisible to
+        // the folder check below; keeping the entities here is what stops a folder from
+        // being dropped with an undeleted child still pointing at it.
+        val survivors = ArrayList<DriveFileEntity>()
+
+        // trashedSnapshot() is ordered newest-first, which says nothing about the
+        // tree, so the folders have to be ordered by depth below instead.
         doomed.filterNot { it.isFolder }.forEach { entity ->
             try {
                 session.deleteFile(entity)
@@ -420,23 +436,52 @@ class DriveRepository(
             } catch (t: Throwable) {
                 Log.w(TAG, "permanent delete failed for ${entity.name}", t)
                 failed++
+                survivors.add(entity)
             }
         }
 
         // Deepest folder first, so a child folder is settled before its parent is
         // asked whether anything is left inside it.
-        doomed.filter { it.isFolder }
-            .sortedByDescending { it.parentFolderId != null }
-            .forEach { folder ->
-                if (fileDao.childrenOf(folder.id).isEmpty()) {
-                    fileDao.deleteById(folder.id)
-                } else {
-                    // Something inside survived, so the folder must survive with it.
-                    failed++
-                }
+        val folders = doomed.filter { it.isFolder }
+        val depth = HashMap<String, Int>()
+        val ordered = folders.sortedByDescending { folderDepth(folder, folders, depth) }
+        ordered.forEach { folder ->
+            val holdsSurvivor = survivors.any { it.parentFolderId == folder.id }
+            val holdsLiveRow = fileDao.childrenOf(folder.id).isNotEmpty()
+            if (holdsSurvivor || holdsLiveRow) {
+                // Something inside must stay, so the folder must stay with it.
+                failed++
+                survivors.add(folder)
+            } else {
+                fileDao.deleteById(folder.id)
             }
+        }
 
         failed
+    }
+
+    /**
+     * How far [folder] sits below the top of the trashed set; a folder whose parent is
+     * not in the trash is a root of this sweep and has depth 0.
+     */
+    private fun folderDepth(
+        folder: DriveFileEntity,
+        trashed: List<DriveFileEntity>,
+        cache: MutableMap<String, Int>,
+        guard: Int = 0
+    ): Int {
+        cache[folder.id]?.let { return it }
+        val parentId = folder.parentFolderId
+        if (parentId == null || guard >= MAX_FOLDER_DEPTH) return 0
+        val parent = trashed.firstOrNull { it.id == parentId } ?: return 0
+        val value = folderDepth(parent, trashed, cache, guard + 1) + 1
+        cache[folder.id] = value
+        return value
+    }
+
+    private fun folderNotDeleted(failed: Int) = buildString {
+        append("Could not delete $failed item(s) inside this folder, so it was kept.")
+        append(" They are still in the trash.")
     }
 
     suspend fun renameFile(entity: DriveFileEntity, newName: String): DriveFileEntity {
@@ -603,10 +648,6 @@ class DriveRepository(
 
         /** Guard against a corrupt parent chain turning the breadcrumb into a loop. */
         const val MAX_FOLDER_DEPTH = 64
-
-        /** Refusal shown when a folder is deleted for good while it still holds items. */
-        const val FOLDER_NOT_EMPTY =
-            "This folder still has items inside. Delete or move them out first."
 
         /** Minimum gap between persisted progress rows for one transfer. */
         const val PROGRESS_PERSIST_INTERVAL_MS = 250L
