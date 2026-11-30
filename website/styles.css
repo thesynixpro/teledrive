@@ -134,6 +134,9 @@ code {
   gap: 56px;
   align-items: center;
 }
+/* A grid item defaults to min-width:auto, so one long unbreakable word in the copy
+   would push the phone mock out of the viewport instead of wrapping. */
+.hero-copy { min-width: 0; }
 .eyebrow {
   margin: 0 0 14px;
   font-size: .82rem;
