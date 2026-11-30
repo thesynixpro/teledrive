@@ -10,14 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +33,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.aprax.teledrive.data.local.DriveFileEntity
 import com.aprax.teledrive.data.local.TransferDirection
 import com.aprax.teledrive.data.local.TransferEntity
 import com.aprax.teledrive.data.local.TransferState
@@ -138,41 +134,6 @@ private fun stateLabel(transfer: TransferEntity): String = when (transfer.state)
     TransferState.FAILED -> "Failed"
     TransferState.CANCELLED -> "Cancelled"
     else -> transfer.state
-}
-
-@Composable
-fun RecentRoute(
-    recent: List<DriveFileEntity>,
-    onFileOpen: (DriveFileEntity) -> Unit,
-    onOpen: () -> Unit
-) {
-    LazyColumn(Modifier.fillMaxWidth()) {
-        item {
-            ScreenHeader("Recent", "Files you touched most recently")
-            Spacer(Modifier.height(16.dp))
-        }
-        if (recent.isEmpty()) {
-            item { EmptyState("Nothing here yet", "Your recent files will appear here.", Icons.Default.History) }
-        } else {
-            items(recent, key = { it.id }) { file ->
-                DriveListRow(
-                    kind = fileKindOf(file.name, file.mimeType),
-                    title = file.name,
-                    subtitle = "${formatBytes(file.sizeBytes)} · ${formatRelative(file.updatedAt)}",
-                    onClick = { onFileOpen(file) }
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    color = MaterialTheme.extended.divider
-                )
-            }
-            item {
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth()) { Text("Open Files") }
-                Spacer(Modifier.height(16.dp))
-            }
-        }
-    }
 }
 
 @Composable
