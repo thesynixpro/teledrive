@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TeleDrive - Aprax · Drive on Telegram</title>
+  <meta name="description" content="TeleDrive - Aprax turns a private Telegram channel into a Google-Drive-style cloud storage client for Android. Real TDLib login, folders, favourites, a trash, gallery thumbnails and optional AES-256-GCM encryption.">
+  <meta name="theme-color" content="#0B57D0">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header" id="top">
+    <div class="container bar">
+      <a class="brand" href="#top" aria-label="TeleDrive - Aprax home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 16V4"></path>
+            <path d="m7 9 5-5 5 5"></path>
+            <path d="M5 16v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"></path>
+          </svg>
+        </span>
+        <span class="brand-name">TeleDrive <span class="brand-suffix">· Aprax</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#screens">Screens</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#install">Install</a>
+      </nav>
+      <a class="btn btn-primary btn-sm" data-download href="https://github.com/thesynixpro/teledrive/releases/latest">Get the APK</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Android · Kotlin · Jetpack Compose · TDLib</p>
+          <h1>Your own drive, living inside a private Telegram channel.</h1>
+          <p class="lead">
+            TeleDrive - Aprax is a native Android cloud-drive client. It signs in to
+            <em>your</em> Telegram account with the real TDLib flow, keeps a private
+            channel as the storage backend, and gives it a Google-Drive-style interface:
+            folders, favourites, a restorable trash, a photo gallery and optional
+            AES-256-GCM encryption — all indexed on the device.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" data-download href="https://github.com/thesynixpro/teledrive/releases/latest">
+              <span class="btn-ico" aria-hidden="true">⬇</span>
+              <span>Download the latest APK</span>
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/thesynixpro/teledrive">View source on GitHub</a>
+          </div>
+          <p class="meta" data-version-line hidden></p>
+          <ul class="hero-points">
+            <li>Private channel storage</li>
+            <li>Folders &amp; breadcrumbs</li>
+            <li>Soft-delete trash</li>
+            <li>On-device index</li>
+          </ul>
+        </div>
+
+        <div class="hero-visual" aria-hidden="true">
+          <div class="phone">
+            <div class="phone-screen">
+              <div class="ps-top">
+                <span class="ps-dot brand-bg"></span>
+                <span class="ps-title">My Drive</span>
+                <span class="ps-bell"></span>
+              </div>
+              <div class="ps-search">Search files and folders</div>
+              <div class="ps-chips">
+                <span class="chip on">All</span>
+                <span class="chip">Files</span>
+                <span class="chip">Images</span>
+                <span class="chip">Videos</span>
+              </div>
+              <ul class="ps-list">
+                <li><span class="avatar folder"></span><span class="ps-name">Documents</span><span class="ps-sub">folder</span></li>
+                <li><span class="avatar image"></span><span class="ps-name">holiday.jpg</span><span class="ps-sub">2.4 MB</span></li>
+                <li><span class="avatar video"></span><span class="ps-name">clip.mp4</span><span class="ps-sub">48 MB</span></li>
+                <li><span class="avatar doc"></span><span class="ps-name">notes.pdf</span><span class="ps-sub">380 KB</span></li>
+              </ul>
+              <div class="ps-fab">Upload</div>
+              <div class="ps-nav">
+                <span class="on">Home</span><span>My Drive</span><span>Gallery</span><span>Search</span><span>Settings</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>Everything a drive needs — and nothing it fakes</h2>
+          <p>Every button acts on real data. There are no placeholder screens and no invented previews.</p>
+        </div>
+        <div class="grid cards">
+          <article class="card">
+            <div class="card-ico">🔐</div>
+            <h3>Real Telegram login</h3>
+            <p>Phone number → login code → Two-Step password when the account requires it → optional registration. The UI is driven purely by TDLib's <code>updateAuthorizationState</code> and never shows “Connected” unless TDLib really is.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">📁</div>
+            <h3>Folders &amp; breadcrumbs</h3>
+            <p>Create, enter, rename and move folders. A folder is an indexed row sharing one id space with files, so a single breadcrumb walk drives navigation and the “up one folder” action.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">⭐</div>
+            <h3>Favourites</h3>
+            <p>Pin any file or folder. Favourites have their own screen and a quick count on the Home dashboard.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">🗑️</div>
+            <h3>Restorable trash</h3>
+            <p>Deleting is a soft delete: nothing leaves Telegram until you empty the trash. Restore is instant and costs no round trip.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">🖼️</div>
+            <h3>Gallery with real thumbnails</h3>
+            <p>A three-column, date-grouped grid of your photos and videos. Tiles render Telegram's own thumbnails, decoded on device — a tile with none shows a file-type glyph, never a stand-in photo.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">🔎</div>
+            <h3>Search over the index</h3>
+            <p>Search answers from the local Room index, so results cover nested folders and stay complete even for a very large library.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">🔒</div>
+            <h3>Optional AES-256-GCM</h3>
+            <p>Encrypt a file before it is uploaded. The key material lives in the Android Keystore and never leaves the device.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">🧩</div>
+            <h3>Chunked large files</h3>
+            <p>Files above 1.5 GB are split into ordinary Telegram documents; ordering and a SHA-256 manifest travel in message captions, and every part is verified on download.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">⬆️</div>
+            <h3>In-app updates</h3>
+            <p>Settings checks GitHub Releases, downloads the newest APK and hands it to Android's installer. Each release is signed the same, so it installs in place over the old one.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="screens">
+      <div class="container">
+        <div class="section-head">
+          <h2>Familiar by design</h2>
+          <p>An always-light Material 3 interface with Google's blue accent, a rounded pill search bar, colour-coded circular file-type avatars, a top bar and a five-tab bottom bar.</p>
+        </div>
+        <div class="grid screens">
+          <figure class="screen-card">
+            <div class="mini">
+              <div class="mini-bar"></div>
+              <div class="mini-chip-row"><span class="chip on">All</span><span class="chip">Files</span></div>
+              <div class="mini-row"><span class="avatar folder"></span><span class="line w70"></span></div>
+              <div class="mini-row"><span class="avatar image"></span><span class="line w50"></span></div>
+              <div class="mini-row"><span class="avatar doc"></span><span class="line w60"></span></div>
+            </div>
+            <figcaption><strong>My Drive</strong><span>Folders, favourites and the trash, one browser.</span></figcaption>
+          </figure>
+          <figure class="screen-card">
+            <div class="mini">
+              <div class="mini-bar"></div>
+              <div class="mini-grid">
+                <span class="tile"></span><span class="tile"></span><span class="tile"></span>
+                <span class="tile"></span><span class="tile"></span><span class="tile"></span>
+              </div>
+            </div>
+            <figcaption><strong>Gallery</strong><span>Date-grouped photo and video grid.</span></figcaption>
+          </figure>
+          <figure class="screen-card">
+            <div class="mini">
+              <div class="mini-bar"></div>
+              <div class="mini-search">Search files and folders</div>
+              <div class="mini-row"><span class="avatar image"></span><span class="line w70"></span></div>
+              <div class="mini-row"><span class="avatar doc"></span><span class="line w40"></span></div>
+            </div>
+            <figcaption><strong>Search</strong><span>Whole-index search with filters and sort.</span></figcaption>
+          </figure>
+          <figure class="screen-card">
+            <div class="mini">
+              <div class="mini-bar"></div>
+              <div class="mini-card"></div>
+              <div class="mini-card"></div>
+            </div>
+            <figcaption><strong>Settings</strong><span>Account, downloads, credentials and updates.</span></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="privacy">
+      <div class="container">
+        <div class="section-head">
+          <h2>Honest about where your data lives</h2>
+          <p>TeleDrive - Aprax stores files in <em>your</em> Telegram account, in a private channel it keeps for you. The app ships no server of its own.</p>
+        </div>
+        <div class="grid two">
+          <div class="panel">
+            <h3>What stays on the device</h3>
+            <ul class="ticks">
+              <li>The TDLib session database (<code>filesDir/tdlib</code>)</li>
+              <li>Your Telegram API credentials, encrypted with AES-256-GCM under an Android Keystore key</li>
+              <li>The Room index of files, folders and transfers</li>
+              <li>Encryption keys, in the Android Keystore</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>What leaves the device</h3>
+            <ul class="ticks warn">
+              <li>Only what Telegram itself requires: your session and the files you explicitly upload</li>
+              <li>Nothing is sent anywhere else — there is no analytics backend and no custom API server</li>
+              <li>Files are never uploaded without an explicit action from you</li>
+            </ul>
+          </div>
+        </div>
+        <p class="note">
+          TeleDrive - Aprax is not affiliated with Telegram. Telegram API credentials and
+          the Telegram session must be handled securely. Chunking works only within
+          Telegram's own limits and does not provide unlimited storage.
+        </p>
+      </div>
+    </section>
+
+    <section class="section alt" id="install">
+      <div class="container">
+        <div class="section-head">
+          <h2>Install in a few steps</h2>
+          <p>The APK is published automatically by GitHub Actions on every push to <code>main</code>.</p>
+        </div>
+        <div class="grid steps">
+          <div class="step">
+            <span class="step-num">1</span>
+            <h3>Download the APK</h3>
+            <p>Grab <code>app-debug.apk</code> from the latest release. GitHub shows its SHA-256 so you can verify the download.</p>
+          </div>
+          <div class="step">
+            <span class="step-num">2</span>
+            <h3>Allow the install</h3>
+            <p>Android will ask you to permit installs from this source, then confirm the package. If an older build predates the CI signing key, uninstall it once first.</p>
+          </div>
+          <div class="step">
+            <span class="step-num">3</span>
+            <h3>Sign in to Telegram</h3>
+            <p>Open the app and enter your phone number, the login code and your Two-Step password if the account asks for one.</p>
+          </div>
+          <div class="step">
+            <span class="step-num">4</span>
+            <h3>Pick a storage channel</h3>
+            <p>The app looks for a private channel named <code>TeleDrive - Aprax Storage</code>, reuses one you already bound, or creates a new one only after you confirm.</p>
+          </div>
+        </div>
+
+        <div class="requirements">
+          <h3>Requirements</h3>
+          <ul class="ticks">
+            <li>Android 8.0 (API 26) or newer</li>
+            <li>A Telegram account, and a free API ID / hash from <a href="https://my.telegram.org">my.telegram.org</a> — entered in-app, never hard-coded</li>
+          </ul>
+        </div>
+
+        <div class="cta-row center">
+          <a class="btn btn-primary" data-download href="https://github.com/thesynixpro/teledrive/releases/latest">Download the latest APK</a>
+          <a class="btn btn-ghost" href="https://github.com/thesynixpro/teledrive">Browse the code</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section faq" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <h2>Questions</h2>
+        </div>
+        <details>
+          <summary>Is this an official Telegram app?</summary>
+          <p>No. It is an independent client that uses TDLib, Telegram's official library, and it is not affiliated with Telegram.</p>
+        </details>
+        <details>
+          <summary>Does it give me unlimited storage?</summary>
+          <p>No. It stores files as Telegram documents inside your own account, within Telegram's limits, and nothing bypasses those limits.</p>
+        </details>
+        <details>
+          <summary>Where are my files actually kept?</summary>
+          <p>In a private Telegram channel on your account. The app keeps a local index and your session, but the bytes live on Telegram, exactly as they would in a chat you uploaded to.</p>
+        </details>
+        <details>
+          <summary>Can I use my own Telegram API credentials?</summary>
+          <p>Yes — that is the default path. Enter your own API ID and hash in Settings, or on the Home screen when the app starts without them. A pair saved on the device always takes precedence over any build-time value.</p>
+        </details>
+        <details>
+          <summary>What happens when I delete a file?</summary>
+          <p>It moves to the trash. Nothing is removed from Telegram until you empty the trash, and you can restore anything before that.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container foot">
+      <div class="foot-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 16V4"></path>
+            <path d="m7 9 5-5 5 5"></path>
+            <path d="M5 16v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"></path>
+          </svg>
+        </span>
+        <span>TeleDrive · Aprax</span>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <a href="https://github.com/thesynixpro/teledrive">GitHub</a>
+        <a href="https://github.com/thesynixpro/teledrive/releases">Releases</a>
+        <a href="#features">Features</a>
+        <a href="#install">Install</a>
+        <a href="#privacy">Privacy</a>
+      </nav>
+      <p class="foot-note">
+        Built with Kotlin, Jetpack Compose, Material 3 and TDLib. Not affiliated with Telegram.
+      </p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
