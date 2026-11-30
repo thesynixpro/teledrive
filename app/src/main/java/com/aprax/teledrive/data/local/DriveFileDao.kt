@@ -108,6 +108,42 @@ interface DriveFileDao {
     )
     suspend fun subtreeIds(rootId: String): List<String>
 
+    /**
+     * [id] followed by every ancestor held in the trash.
+     *
+     * [restore] needs this: putting one file back while the folder that contains it
+     * is still trashed would hide the file again, so the chain has to come back too.
+     */
+    @Query(
+        """
+        WITH RECURSIVE up(id) AS (
+            SELECT :id
+            UNION
+            SELECT c.parentFolderId
+            FROM drive_files c
+            JOIN up ON c.id = up.id
+            JOIN drive_files p ON p.id = c.parentFolderId
+            WHERE p.isTrashed = 1
+        )
+        SELECT id FROM up
+        """
+    )
+    suspend fun trashedChainIds(id: String): List<String>
+
+    /** Folder rows strictly below [rootId], for a sweep that must not drop a parent first. */
+    @Query(
+        """
+        WITH RECURSIVE sub(id) AS (
+            SELECT id FROM drive_files WHERE parentFolderId = :rootId
+            UNION ALL
+            SELECT f.id FROM drive_files f JOIN sub ON f.parentFolderId = sub.id
+        )
+        SELECT * FROM drive_files
+        WHERE id IN (SELECT id FROM sub) AND isFolder = 1
+        """
+    )
+    suspend fun folderDescendants(rootId: String): List<DriveFileEntity>
+
     /** A folder name already used in [parentId], for the "New folder" dialog. */
     @Query(
         """
