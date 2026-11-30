@@ -400,9 +400,11 @@ class DriveRepository(
             if (failed > 0) throw IllegalStateException(folderNotDeleted(failed))
             // Deepest folder first: descendantsOf() has no depth order, and dropping a
             // parent ahead of its child would leave the recursive sub-query above it
-            // unable to walk through to the rest of the subtree.
+            // unable to walk through to the rest of the subtree. One cache is shared by
+            // the whole sort, otherwise each comparison would rebuild the depth.
+            val depths = HashMap<String, Int>()
             fileDao.folderDescendants(entity.id)
-                .sortedByDescending { folderDepth(it, contents, HashMap()) }
+                .sortedByDescending { folderDepth(it, contents, depths) }
                 .forEach { fileDao.deleteById(it.id) }
             fileDao.deleteById(entity.id)
             return@runAction
