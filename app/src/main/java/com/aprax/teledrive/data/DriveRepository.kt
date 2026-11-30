@@ -354,12 +354,19 @@ class DriveRepository(
         fileDao.setTrashed(ids.distinct(), trashed = true, trashedAt = System.currentTimeMillis())
     }
 
-    /** Puts a trashed row (and a folder's subtree) back where it came from. */
+    /**
+     * Puts a trashed row back where it came from.
+     *
+     * Restoring one file out of a trashed folder also restores the folder chain above
+     * it: every list query hides a row whose parent is trashed, so the file alone
+     * would come back invisible. A folder still brings its whole subtree along.
+     */
     suspend fun restore(entity: DriveFileEntity) = runAction {
         val ids = if (entity.isFolder) {
             (fileDao.subtreeIds(entity.id) + entity.id).distinct()
         } else {
-            listOf(entity.id)
+            // The file itself, then each trashed ancestor, so it lands somewhere visible.
+            (fileDao.trashedChainIds(entity.id)).distinct()
         }
         fileDao.setTrashed(ids, trashed = false, trashedAt = null)
     }
@@ -391,8 +398,12 @@ class DriveRepository(
                 }
             }
             if (failed > 0) throw IllegalStateException(folderNotDeleted(failed))
-            // Everything left below is a folder row, which has no messages to remove.
-            contents.forEach { fileDao.deleteById(it.id) }
+            // Deepest folder first: descendantsOf() has no depth order, and dropping a
+            // parent ahead of its child would leave the recursive sub-query above it
+            // unable to walk through to the rest of the subtree.
+            fileDao.folderDescendants(entity.id)
+                .sortedByDescending { folderDepth(it, contents, HashMap()) }
+                .forEach { fileDao.deleteById(it.id) }
             fileDao.deleteById(entity.id)
             return@runAction
         }
@@ -461,20 +472,21 @@ class DriveRepository(
     }
 
     /**
-     * How far [folder] sits below the top of the trashed set; a folder whose parent is
-     * not in the trash is a root of this sweep and has depth 0.
+     * How far [folder] sits below the top of [set]; a folder whose parent is not in
+     * that set is a root of the sweep and has depth 0. Used to walk a batch deepest
+     * first, because a parent row must never be dropped while its children remain.
      */
     private fun folderDepth(
         folder: DriveFileEntity,
-        trashed: List<DriveFileEntity>,
+        set: List<DriveFileEntity>,
         cache: MutableMap<String, Int>,
         guard: Int = 0
     ): Int {
         cache[folder.id]?.let { return it }
         val parentId = folder.parentFolderId
         if (parentId == null || guard >= MAX_FOLDER_DEPTH) return 0
-        val parent = trashed.firstOrNull { it.id == parentId } ?: return 0
-        val value = folderDepth(parent, trashed, cache, guard + 1) + 1
+        val parent = set.firstOrNull { it.id == parentId } ?: return 0
+        val value = folderDepth(parent, set, cache, guard + 1) + 1
         cache[folder.id] = value
         return value
     }
