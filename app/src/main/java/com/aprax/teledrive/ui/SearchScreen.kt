@@ -52,6 +52,11 @@ fun SearchRoute(
     onTrash: (DriveFileEntity) -> Unit,
     onTrashMany: (List<DriveFileEntity>) -> Unit,
     onDownloadMany: (List<DriveFileEntity>) -> Unit,
+    /**
+     * Opens a folder the search matched. Results come from the whole index, so the
+     * folder can sit anywhere; the caller switches to My Drive and navigates there.
+     */
+    onOpenFolder: (DriveFileEntity) -> Unit,
     onBrowse: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -181,6 +186,8 @@ fun SearchRoute(
                             } else {
                                 selectedIds + item.id
                             }
+                        } else if (item.isFolder) {
+                            onOpenFolder(item)
                         } else {
                             onOpen(item)
                         }
@@ -196,7 +203,10 @@ fun SearchRoute(
                     menuContent = { dismiss ->
                         DropdownMenuItem(
                             text = { Text(if (item.isFolder) "Open" else "Preview") },
-                            onClick = { dismiss(); onOpen(item) }
+                            onClick = {
+                                dismiss()
+                                if (item.isFolder) onOpenFolder(item) else onOpen(item)
+                            }
                         )
                         if (!item.isFolder) {
                             DropdownMenuItem(
