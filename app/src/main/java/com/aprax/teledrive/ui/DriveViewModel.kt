@@ -41,6 +41,13 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
         transferDao = database.transferDao()
     )
 
+    init {
+        // Repair the index before any list is drawn. A row left pointing at a folder
+        // that no longer exists is invisible everywhere, so this is what makes an
+        // affected library usable again instead of showing an empty drive.
+        viewModelScope.launch { repository.healOrphanedRows() }
+    }
+
     val authState: StateFlow<AuthState> = repository.authState
         .stateIn(viewModelScope, SharingStarted.Eagerly, AuthState.Initializing)
 
