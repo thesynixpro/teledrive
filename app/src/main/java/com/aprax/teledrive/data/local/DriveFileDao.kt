@@ -191,6 +191,46 @@ interface DriveFileDao {
     @Query("UPDATE drive_files SET parentFolderId = :parentId, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setParent(id: String, parentId: String?, updatedAt: Long)
 
+    /**
+     * Re-attaches rows whose parent folder row no longer exists to the drive root.
+     *
+     * The index is a cache of the channel, so a dangling parent means the row is
+     * invisible in every folder view while its bytes are still perfectly fine in
+     * Telegram. Earlier builds could leave exactly that behind by deleting a folder
+     * row without its children. Healing on startup costs one UPDATE and makes those
+     * files reachable again instead of silently lost.
+     *
+     * A parent that still exists but is trashed is left alone on purpose: its
+     * children must stay hidden until the folder is restored.
+     *
+     * @return the number of rows that were moved to the root.
+     */
+    @Query(
+        """
+        UPDATE drive_files SET parentFolderId = NULL
+        WHERE parentFolderId IS NOT NULL
+          AND parentFolderId NOT IN (SELECT id FROM drive_files WHERE isFolder = 1)
+        """
+    )
+    suspend fun reparentOrphans(): Int
+
+    /**
+     * Lifts the trashed children of [folderId] to the drive root.
+     *
+     * Used before a folder row is deleted: those children were skipped by the sweep
+     * (they are already in the trash) and would otherwise point at a folder that no
+     * longer exists, which no list can show.
+     *
+     * @return the number of rows that were moved.
+     */
+    @Query(
+        """
+        UPDATE drive_files SET parentFolderId = NULL
+        WHERE parentFolderId = :folderId AND isTrashed = 1
+        """
+    )
+    suspend fun reparentTrashedChildren(folderId: String): Int
+
     @Query("UPDATE drive_files SET isFavorite = :favorite, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setFavorite(id: String, favorite: Boolean, updatedAt: Long)
 
