@@ -541,6 +541,14 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                             section = DriveSection.MyDrive
                             vm.openFolder(null)
                             selected = Tab.MyDrive
+                        },
+                        // A matched folder can sit anywhere in the index, so go to My
+                        // Drive first and open it there rather than fetching a preview
+                        // of something that has no bytes of its own.
+                        onOpenFolder = { folder ->
+                            section = DriveSection.MyDrive
+                            vm.openFolder(folder.id)
+                            selected = Tab.MyDrive
                         }
                     )
                     Tab.Settings -> SettingsRoute(
