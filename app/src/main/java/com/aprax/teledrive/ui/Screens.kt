@@ -66,12 +66,12 @@ fun SetupRoute(
             item {
                 AppCard {
                     AuthPanel(
-                        auth = auth,
+                        state = auth,
                         busy = busy,
-                        onPhone = onPhone,
-                        onCode = onCode,
-                        onPassword = onPassword,
-                        onRegister = onRegister,
+                        onSubmitPhone = onPhone,
+                        onSubmitCode = onCode,
+                        onSubmitPassword = onPassword,
+                        onSubmitRegistration = onRegister,
                         onRetry = onRetry,
                         onSaveCredentials = onSaveCredentials,
                         credentialsError = credentialsError
