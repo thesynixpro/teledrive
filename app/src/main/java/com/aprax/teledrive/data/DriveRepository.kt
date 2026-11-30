@@ -444,7 +444,7 @@ class DriveRepository(
         // asked whether anything is left inside it.
         val folders = doomed.filter { it.isFolder }
         val depth = HashMap<String, Int>()
-        val ordered = folders.sortedByDescending { folderDepth(folder, folders, depth) }
+        val ordered = folders.sortedByDescending { folderDepth(it, folders, depth) }
         ordered.forEach { folder ->
             val holdsSurvivor = survivors.any { it.parentFolderId == folder.id }
             val holdsLiveRow = fileDao.childrenOf(folder.id).isNotEmpty()
