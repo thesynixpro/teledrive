@@ -239,7 +239,4 @@ interface DriveFileDao {
 
     @Query("DELETE FROM drive_files WHERE id = :id")
     suspend fun deleteById(id: String)
-
-    @Query("DELETE FROM drive_files WHERE id IN (:ids)")
-    suspend fun deleteByIds(ids: List<String>)
 }
