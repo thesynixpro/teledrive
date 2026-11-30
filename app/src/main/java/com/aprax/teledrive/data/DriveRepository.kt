@@ -367,15 +367,22 @@ class DriveRepository(
     /**
      * Deletes one row for good.
      *
-     * A folder has no Telegram messages of its own, so removing its row is the whole
-     * operation once its children are gone. A file hands its message ids to TDLib
-     * first; if that fails the row stays, so the index never claims a deletion that
-     * did not happen.
+     * A folder has no Telegram messages of its own, so once it is empty removing its
+     * row is the whole operation. A folder that still holds something is refused
+     * instead of being dropped together with its children: those children are files
+     * with real Telegram messages, and deleting their rows here would leave the
+     * messages behind in the channel with nothing in the index to reach them.
+     *
+     * A file hands its message ids to TDLib first; if that fails the row stays, so
+     * the index never claims a deletion that did not happen.
      */
     suspend fun deletePermanently(entity: DriveFileEntity) = runAction {
         if (entity.isFolder) {
-            val ids = (fileDao.subtreeIds(entity.id) + entity.id).distinct()
-            fileDao.deleteByIds(ids)
+            // Only the rows that are not already in the trash count as contents: a
+            // trashed child is a separate delete the user can see and undo.
+            val contents = fileDao.childrenOf(entity.id).size
+            require(contents == 0) { FOLDER_NOT_EMPTY }
+            fileDao.deleteById(entity.id)
             return@runAction
         }
         try {
@@ -392,24 +399,43 @@ class DriveRepository(
      * drops the rows. Individual failures are counted and reported rather than
      * aborting the whole sweep, so one stuck message cannot wedge the trash.
      *
+     * Only a folder that ends up empty loses its row. When a child could not be
+     * deleted the folder is kept, so the child stays reachable in the trash instead
+     * of becoming an orphan: its Telegram messages would still exist with no row
+     * left to name them.
+     *
      * @return the number of items that could not be removed.
      */
     suspend fun emptyTrash(): Int = withContext(Dispatchers.IO) {
         val doomed = fileDao.trashedSnapshot()
         var failed = 0
-        doomed.forEach { entity ->
-            if (entity.isFolder) {
+
+        // Files first and folders last, so a folder is judged only after every file
+        // under it has been tried. trashedSnapshot() is newest-first, which would
+        // otherwise drop a parent folder before its own children were handled.
+        doomed.filterNot { it.isFolder }.forEach { entity ->
+            try {
+                session.deleteFile(entity)
                 fileDao.deleteById(entity.id)
-            } else {
-                try {
-                    session.deleteFile(entity)
-                    fileDao.deleteById(entity.id)
-                } catch (t: Throwable) {
-                    Log.w(TAG, "permanent delete failed for ${entity.name}", t)
+            } catch (t: Throwable) {
+                Log.w(TAG, "permanent delete failed for ${entity.name}", t)
+                failed++
+            }
+        }
+
+        // Deepest folder first, so a child folder is settled before its parent is
+        // asked whether anything is left inside it.
+        doomed.filter { it.isFolder }
+            .sortedByDescending { it.parentFolderId != null }
+            .forEach { folder ->
+                if (fileDao.childrenOf(folder.id).isEmpty()) {
+                    fileDao.deleteById(folder.id)
+                } else {
+                    // Something inside survived, so the folder must survive with it.
                     failed++
                 }
             }
-        }
+
         failed
     }
 
@@ -577,6 +603,10 @@ class DriveRepository(
 
         /** Guard against a corrupt parent chain turning the breadcrumb into a loop. */
         const val MAX_FOLDER_DEPTH = 64
+
+        /** Refusal shown when a folder is deleted for good while it still holds items. */
+        const val FOLDER_NOT_EMPTY =
+            "This folder still has items inside. Delete or move them out first."
 
         /** Minimum gap between persisted progress rows for one transfer. */
         const val PROGRESS_PERSIST_INTERVAL_MS = 250L
