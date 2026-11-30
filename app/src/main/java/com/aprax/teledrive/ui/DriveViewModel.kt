@@ -377,7 +377,10 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
                 _message.value = if (failed == 0) {
                     "Trash emptied"
                 } else {
-                    "$failed item(s) could not be deleted and stay in the trash"
+                    // Covers both a file Telegram refused and a folder kept because a
+                    // child survived, so it does not promise the item is still listed
+                    // in the trash.
+                    "$failed item(s) could not be deleted and are still there"
                 }
             } catch (t: Throwable) {
                 _message.value = t.message ?: "Could not empty the trash"
