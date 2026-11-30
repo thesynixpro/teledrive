@@ -59,6 +59,41 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
     val recentFiles = repository.recentFiles
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Files and folders directly under the drive root. */
+    val rootItems = repository.rootItems
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val favoriteItems = repository.favoriteItems
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val trashedItems = repository.trashedItems
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Every folder row, for the "Move to..." picker. */
+    val allFolders = repository.allFolders
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val folderCount = repository.folderCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val favoriteCount = repository.favoriteCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val trashCount = repository.trashCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val imageSize = repository.imageSize
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
+    val videoSize = repository.videoSize
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
+    val audioSize = repository.audioSize
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
+    val documentSize = repository.documentSize
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
     val transfers = repository.transfers
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -221,11 +256,11 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
 
     // --------------------------------------------------------------- transfers
 
-    fun upload(uri: Uri, encrypt: Boolean) {
+    fun upload(uri: Uri, encrypt: Boolean, parentFolderId: String? = null) {
         viewModelScope.launch {
             _busy.value = true
             try {
-                repository.uploadDocument(uri, encrypt) { /* persisted by repository */ }
+                repository.uploadDocument(uri, encrypt, parentFolderId) { /* persisted by repository */ }
             } catch (t: Throwable) {
                 _message.value = t.message ?: "Upload failed"
             } finally {
@@ -283,32 +318,167 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
     fun delete(entity: DriveFileEntity) {
         viewModelScope.launch {
             try {
-                repository.deleteFile(entity)
+                repository.moveToTrash(entity)
+                _message.value = "\"${entity.name}\" moved to trash"
             } catch (t: Throwable) {
                 _message.value = t.message ?: "Delete failed"
             }
         }
     }
 
-    /** Deletes several files, continuing past individual failures. */
+    /** Moves several items to the trash, continuing past individual failures. */
     fun deleteMany(entities: List<DriveFileEntity>) {
         if (entities.isEmpty()) return
         viewModelScope.launch {
             var failed = 0
             for (index in entities.indices) {
                 try {
-                    repository.deleteFile(entities[index])
+                    repository.moveToTrash(entities[index])
                 } catch (t: Throwable) {
                     failed++
                 }
             }
             _message.value = when {
-                failed == 0 && entities.size == 1 -> "Deleted ${entities[0].name}"
-                failed == 0 -> "Deleted ${entities.size} files"
-                failed == entities.size -> "Could not delete $failed file(s)"
-                else -> "Deleted ${entities.size - failed}, failed $failed"
+                failed == 0 && entities.size == 1 -> "\"${entities[0].name}\" moved to trash"
+                failed == 0 -> "${entities.size} items moved to trash"
+                failed == entities.size -> "Could not delete $failed item(s)"
+                else -> "Moved ${entities.size - failed}, failed $failed"
             }
         }
+    }
+
+    fun restoreFromTrash(entity: DriveFileEntity) {
+        viewModelScope.launch {
+            try {
+                repository.restore(entity)
+                _message.value = "\"${entity.name}\" restored"
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Restore failed"
+            }
+        }
+    }
+
+    fun deletePermanently(entity: DriveFileEntity) {
+        viewModelScope.launch {
+            try {
+                repository.deletePermanently(entity)
+                _message.value = "\"${entity.name}\" deleted for good"
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Delete failed"
+            }
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                val failed = repository.emptyTrash()
+                _message.value = if (failed == 0) {
+                    "Trash emptied"
+                } else {
+                    "$failed item(s) could not be deleted and stay in the trash"
+                }
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Could not empty the trash"
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun createFolder(name: String, parentId: String?) {
+        viewModelScope.launch {
+            try {
+                val created = repository.createFolder(name, parentId)
+                _message.value = if (created == null) {
+                    "A folder with that name already exists here"
+                } else {
+                    "Folder \"${created.name}\" created"
+                }
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Could not create the folder"
+            }
+        }
+    }
+
+    fun moveTo(entity: DriveFileEntity, parentId: String?) {
+        viewModelScope.launch {
+            try {
+                val moved = repository.moveTo(entity, parentId)
+                _message.value = if (moved) {
+                    "\"${entity.name}\" moved"
+                } else {
+                    "You cannot move a folder into itself"
+                }
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Move failed"
+            }
+        }
+    }
+
+    fun toggleFavorite(entity: DriveFileEntity) {
+        viewModelScope.launch {
+            try {
+                repository.setFavorite(entity, !entity.isFavorite)
+                _message.value = if (entity.isFavorite) {
+                    "Removed from favourites"
+                } else {
+                    "Added to favourites"
+                }
+            } catch (t: Throwable) {
+                _message.value = t.message ?: "Could not update favourites"
+            }
+        }
+    }
+
+    /**
+     * Children of a folder, for the files screen.
+     *
+     * The Room flow is collected per open folder instead of exposing one flow for
+     * every possible folder, so the query stays a single indexed lookup.
+     */
+    private var childrenJob: kotlinx.coroutines.Job? = null
+
+    private val _folderItems = MutableStateFlow<List<DriveFileEntity>>(emptyList())
+    val folderItems: StateFlow<List<DriveFileEntity>> = _folderItems.asStateFlow()
+
+    /** The folder being browsed, or null at the drive root. */
+    private val _currentFolderId = MutableStateFlow<String?>(null)
+    val currentFolderId: StateFlow<String?> = _currentFolderId.asStateFlow()
+
+    /** Root-to-current chain of folders, for the breadcrumb row. */
+    private val _breadcrumb = MutableStateFlow<List<DriveFileEntity>>(emptyList())
+    val breadcrumb: StateFlow<List<DriveFileEntity>> = _breadcrumb.asStateFlow()
+
+    /**
+     * Opens [folderId] (null = the drive root).
+     *
+     * The chain is resolved here rather than in the UI because only the index knows
+     * the parent links; a screen that rebuilt it from the visible rows would guess.
+     */
+    fun openFolder(folderId: String?) {
+        childrenJob?.cancel()
+        childrenJob = null
+        _currentFolderId.value = folderId
+        if (folderId == null) {
+            _folderItems.value = emptyList()
+            _breadcrumb.value = emptyList()
+            return
+        }
+        childrenJob = viewModelScope.launch {
+            val trail = runCatching { repository.breadcrumb(folderId) }.getOrDefault(emptyList())
+            _breadcrumb.value = trail
+            repository.childrenFlow(folderId).collect { _folderItems.value = it }
+        }
+    }
+
+    fun closeFolder() {
+        childrenJob?.cancel()
+        childrenJob = null
+        _folderItems.value = emptyList()
+        _currentFolderId.value = null
+        _breadcrumb.value = emptyList()
     }
 
     fun rename(entity: DriveFileEntity, newName: String) {
@@ -343,6 +513,45 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Files whose thumbnail is being fetched right now, so a re-open cannot double-fetch. */
     private val thumbnailsInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Thumbnails for grid tiles, keyed by file id.
+     *
+     * The single-file flow above exists for the preview dialog; a gallery needs many
+     * at once, so this keeps them together. The size is bounded because every entry
+     * is a decoded-able JPEG of a few dozen kilobytes and an unbounded map would
+     * grow with the library.
+     */
+    private val _gridThumbnails = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
+    val gridThumbnails: StateFlow<Map<String, ByteArray>> = _gridThumbnails.asStateFlow()
+
+    /**
+     * Loads a grid thumbnail if it is not cached yet.
+     *
+     * Deliberately fire-and-forget and idempotent: a LazyGrid asks for the tiles
+     * that scroll into view, sometimes several times per frame, and the in-flight
+     * set turns those repeats into a single request per file.
+     */
+    fun ensureGridThumbnail(entity: DriveFileEntity) {
+        if (_gridThumbnails.value.containsKey(entity.id)) return
+        if (!thumbnailsInFlight.add(entity.id)) return
+        viewModelScope.launch {
+            try {
+                val bytes = repository.thumbnailOf(entity)
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val next = _gridThumbnails.value.toMutableMap()
+                    next[entity.id] = bytes
+                    // Oldest entries fall out first; Map preserves insertion order.
+                    while (next.size > MAX_GRID_THUMBNAILS) {
+                        next.remove(next.keys.first())
+                    }
+                    _gridThumbnails.value = next
+                }
+            } finally {
+                thumbnailsInFlight.remove(entity.id)
+            }
+        }
+    }
 
     /** A copy of [entity] already on this device, or null when it must download. */
     fun localCopy(entity: DriveFileEntity): java.io.File? =
@@ -465,5 +674,10 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         session.stop()
+    }
+
+    private companion object {
+        /** Ceiling on cached grid thumbnails; ~40 KB each at the stored size. */
+        const val MAX_GRID_THUMBNAILS = 240
     }
 }
