@@ -251,32 +251,68 @@ private fun ZoomableImage(
     bytes: ByteArray? = null,
     contentDescription: String
 ) {
-    val bitmap by produceState<Bitmap?>(initialValue = null, file?.absolutePath, bytes?.size) {
+    // A nullable bitmap cannot tell "still decoding" apart from "this file cannot be
+    // decoded", so both states travel together in one value. Without that a corrupt
+    // image would spin forever instead of saying it failed.
+    val decoded by produceState<DecodedImage>(
+        initialValue = DecodedImage.Loading,
+        file?.absolutePath,
+        bytes?.size
+    ) {
         value = withContext(Dispatchers.IO) {
-            when {
+            val bitmap = when {
                 file != null -> OnlinePreview.imageAt(file, maxPixels = 4096)
                 bytes != null -> OnlinePreview.imageFromBytes(bytes)
                 else -> null
             }
+            if (bitmap == null) DecodedImage.Failed else DecodedImage.Ready(bitmap)
         }
     }
 
+    when (val state = decoded) {
+        is DecodedImage.Loading -> Centered { Spinner() }
+        is DecodedImage.Failed -> Centered {
+            Text(
+                "This file could not be decoded",
+                color = Color.White.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+        is DecodedImage.Ready -> Zoomable(bitmap = state.bitmap, contentDescription = contentDescription)
+    }
+}
+
+/** Centres [content] in the whole window, which a bare composable would not be. */
+@Composable
+private fun Centered(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+}
+
+@Composable
+private fun Spinner() {
+    CircularProgressIndicator(
+        Modifier.size(36.dp),
+        strokeWidth = 3.dp,
+        color = Color.White
+    )
+}
+
+/** What the decoder produced, so "not yet" and "never" are never confused. */
+private sealed interface DecodedImage {
+    data object Loading : DecodedImage
+    data object Failed : DecodedImage
+    data class Ready(val bitmap: Bitmap) : DecodedImage
+}
+
+@Composable
+private fun Zoomable(bitmap: Bitmap, contentDescription: String) {
     // The scale is clamped instead of free, so the picture cannot be lost off-screen
     // or shrunk into nothing by an accidental pinch.
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
-    val frame = bitmap
-    if (frame == null) {
-        CircularProgressIndicator(
-            Modifier.size(36.dp),
-            strokeWidth = 3.dp,
-            color = Color.White
-        )
-        return
-    }
     Image(
-        bitmap = frame.asImageBitmap(),
+        bitmap = bitmap.asImageBitmap(),
         contentDescription = contentDescription,
         contentScale = ContentScale.Fit,
         modifier = Modifier
@@ -287,7 +323,7 @@ private fun ZoomableImage(
                 translationX = offset.x,
                 translationY = offset.y
             )
-            .pointerInput(frame) {
+            .pointerInput(bitmap) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     scale = (scale * zoom).coerceIn(1f, 6f)
                     offset = if (scale == 1f) Offset.Zero else offset + pan
