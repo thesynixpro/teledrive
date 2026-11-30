@@ -184,7 +184,7 @@ fun GalleryRoute(
                             // Ask for the thumbnail once the tile is actually composed,
                             // so scrolling a large library does not fetch everything.
                             LaunchedEffect(file.id) {
-                                if (bytes == null) onEnsureThumbnail(file)
+                                if (thumbnails[file.id] == null) onEnsureThumbnail(file)
                             }
                         }
                     }
