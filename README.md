@@ -24,8 +24,15 @@ Telegram TDLib. Files are stored as documents inside a private Telegram channel.
 - **Room** indexes every file and transfer, so the library and transfer list survive
   process death.
 - **Google-Drive-style interface**: an always-light Material 3 theme with Google's
-  blue accent, a rounded pill search bar and All / Files / Images / Videos filter
-  chips on *My Drive*, and list rows with colour-coded circular file-type avatars.
+  blue accent and a five-tab bottom bar — *Home*, *My Drive*, *Gallery*, *Search* and
+  *Settings*. *My Drive* browses folders and the breadcrumb, offers favourites and a
+  restorable trash, and uses a rounded pill search bar with All / Files / Images /
+  Videos filter chips; rows carry colour-coded circular file-type avatars. *Gallery*
+  is a three-column, date-grouped grid of photos and videos drawn from Telegram's own
+  thumbnails, and *Search* answers from the local index across nested folders.
+- **Folders, favourites and a trash** in the local index: create, enter, rename and
+  move folders; pin favourites to their own screen; deleting is a soft delete that
+  only reaches Telegram once the trash is emptied, so anything can be restored first.
 - **In-app updates**: *Settings → App update* checks the project's GitHub Releases,
   downloads the newest APK and hands it to the system installer. The update installs
   over the current app in place — no uninstall — because every release is signed with
@@ -100,6 +107,21 @@ Every release is signed with a keystore that CI creates once and caches, so a ne
 APK installs as an in-place update over the previous one. Because the *first* builds
 predate that keystore, a device running one of them needs a single uninstall before
 the first update; from then on updates are seamless.
+
+## Website
+
+`website/` is a plain static site — `index.html`, `styles.css`, `app.js` and an SVG
+favicon — with no build step and no framework. It describes the app as it really is
+(the real features, not aspirational ones) and points its download buttons at the
+latest GitHub release. `app.js` upgrades those buttons to the exact APK asset and
+shows the version line when the public GitHub API answers; when the API is
+unavailable the buttons still work against the releases page.
+
+Serve it locally with any static file server, for example:
+
+```bash
+cd website && python3 -m http.server 8080
+```
 
 ## Storage design
 
