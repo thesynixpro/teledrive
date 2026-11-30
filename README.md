@@ -33,6 +33,9 @@ Telegram TDLib. Files are stored as documents inside a private Telegram channel.
 - **Folders, favourites and a trash** in the local index: create, enter, rename and
   move folders; pin favourites to their own screen; deleting is a soft delete that
   only reaches Telegram once the trash is emptied, so anything can be restored first.
+  Restoring a single file also brings back the trashed folders above it, so it never
+  comes back invisible. *Delete forever* on a folder deletes the files inside it from
+  the channel too — no message is left behind unreferenced by the index.
 - **In-app updates**: *Settings → App update* checks the project's GitHub Releases,
   downloads the newest APK and hands it to the system installer. The update installs
   over the current app in place — no uninstall — because every release is signed with
