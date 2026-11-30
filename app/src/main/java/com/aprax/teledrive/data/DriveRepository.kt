@@ -98,6 +98,20 @@ class DriveRepository(
         session.start()
     }
 
+    /**
+     * Brings back files whose folder row is gone.
+     *
+     * Runs once at startup: a row pointing at a missing folder is invisible in every
+     * folder view although its bytes are still in the channel, and no screen offers a
+     * way to reach it. Moved to the root, it shows up again and the user can move it
+     * wherever it belongs.
+     */
+    suspend fun healOrphanedRows(): Int = withContext(Dispatchers.IO) {
+        runCatching { fileDao.reparentOrphans() }
+            .onFailure { Log.w(TAG, "could not re-attach orphaned rows", it) }
+            .getOrDefault(0)
+    }
+
     fun search(query: String): Flow<List<DriveFileEntity>> = fileDao.search(query)
 
     suspend fun findFile(id: String): DriveFileEntity? = fileDao.findById(id)
@@ -387,8 +401,9 @@ class DriveRepository(
     suspend fun deletePermanently(entity: DriveFileEntity) = runAction {
         if (entity.isFolder) {
             val contents = fileDao.descendantsOf(entity.id)
+            val files = contents.filterNot { it.isFolder }
             var failed = 0
-            contents.filterNot { it.isFolder }.forEach { file ->
+            files.forEach { file ->
                 try {
                     session.deleteFile(file)
                     fileDao.deleteById(file.id)
@@ -398,6 +413,10 @@ class DriveRepository(
                 }
             }
             if (failed > 0) throw IllegalStateException(folderNotDeleted(failed))
+            // Anything already in the trash was left out of the sweep above on
+            // purpose, so lift it to the root rather than orphaning it under a folder
+            // that is about to disappear. It stays in the trash and reachable there.
+            fileDao.reparentTrashedChildren(entity.id)
             // Deepest folder first: descendantsOf() has no depth order, and dropping a
             // parent ahead of its child would leave the recursive sub-query above it
             // unable to walk through to the rest of the subtree. One cache is shared by
