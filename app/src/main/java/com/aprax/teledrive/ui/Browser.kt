@@ -250,6 +250,14 @@ fun DriveBrowserRoute(
                         when {
                             selectionMode -> selectedIds = toggle(selectedIds, item.id)
                             section == DriveSection.Trash -> Unit
+                            // A folder only has contents worth showing in My Drive, so
+                            // opening one from Favourites switches there too. Leaving the
+                            // section alone would navigate to a folder the list is not
+                            // drawing, which looks like nothing happened.
+                            item.isFolder && section == DriveSection.Favorites -> {
+                                onSectionChange(DriveSection.MyDrive)
+                                onOpenFolder(item)
+                            }
                             item.isFolder && section == DriveSection.MyDrive -> onOpenFolder(item)
                             else -> onOpen(item)
                         }
@@ -278,7 +286,12 @@ fun DriveBrowserRoute(
                                 leadingIcon = { Icon(Icons.Default.OpenInNew, null) },
                                 onClick = {
                                     dismiss()
-                                    if (item.isFolder && section == DriveSection.MyDrive) {
+                                    if (item.isFolder && section != DriveSection.Trash) {
+                                        // Same reasoning as the row tap: a folder must be
+                                        // browsed in My Drive, wherever it was opened from.
+                                        if (section == DriveSection.Favorites) {
+                                            onSectionChange(DriveSection.MyDrive)
+                                        }
                                         onOpenFolder(item)
                                     } else {
                                         onOpen(item)
