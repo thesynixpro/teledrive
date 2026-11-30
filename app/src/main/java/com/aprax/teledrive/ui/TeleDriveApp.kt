@@ -14,16 +14,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -55,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.aprax.teledrive.data.local.DriveFileEntity
 import com.aprax.teledrive.data.local.TransferState
 import com.aprax.teledrive.data.telegram.AuthState
 import com.aprax.teledrive.data.telegram.StorageState
@@ -74,11 +79,18 @@ private const val SPLASH_MIN_VISIBLE_MS = 600L
  */
 private const val SPLASH_MAX_VISIBLE_MS = 20_000L
 
+/**
+ * The five destinations of the bottom bar.
+ *
+ * Transfers is deliberately *not* one of them: a queue is something you check while
+ * it runs, not a place you browse, so it is a top-bar surface with a live badge and
+ * the bar keeps the five peers the drive actually has.
+ */
 private enum class Tab(val label: String, val icon: ImageVector) {
-    Home("Home", Icons.Default.Home),
-    Files("My Drive", Icons.Default.Folder),
-    Transfers("Transfers", Icons.Default.SwapVert),
-    Recent("Recent", Icons.Default.History),
+    Home("Home", Icons.Default.CloudUpload),
+    MyDrive("My Drive", Icons.Default.Folder),
+    Gallery("Gallery", Icons.Default.Image),
+    Search("Search", Icons.Default.Search),
     Settings("Settings", Icons.Default.Settings)
 }
 
@@ -86,6 +98,12 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 @Composable
 fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     var selected by remember { mutableStateOf(Tab.Home) }
+    // Which list the My Drive tab shows. Lives here so Home's shortcut cards can
+    // land on Favourites/Trash directly.
+    var section by remember { mutableStateOf(DriveSection.MyDrive) }
+    // True while the transfer queue covers the tab content.
+    var showTransfers by remember { mutableStateOf(false) }
+    var creatingFolder by remember { mutableStateOf(false) }
     var encryptUploads by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -96,9 +114,24 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     val connection by vm.connection.collectAsStateWithLifecycle()
     val files by vm.files.collectAsStateWithLifecycle()
     val recent by vm.recentFiles.collectAsStateWithLifecycle()
+    val rootItems by vm.rootItems.collectAsStateWithLifecycle()
+    val folderItems by vm.folderItems.collectAsStateWithLifecycle()
+    val breadcrumb by vm.breadcrumb.collectAsStateWithLifecycle()
+    val currentFolderId by vm.currentFolderId.collectAsStateWithLifecycle()
+    val favoriteItems by vm.favoriteItems.collectAsStateWithLifecycle()
+    val trashedItems by vm.trashedItems.collectAsStateWithLifecycle()
+    val allFolders by vm.allFolders.collectAsStateWithLifecycle()
+    val folderCount by vm.folderCount.collectAsStateWithLifecycle()
+    val favoriteCount by vm.favoriteCount.collectAsStateWithLifecycle()
+    val trashCount by vm.trashCount.collectAsStateWithLifecycle()
+    val imageSize by vm.imageSize.collectAsStateWithLifecycle()
+    val videoSize by vm.videoSize.collectAsStateWithLifecycle()
+    val audioSize by vm.audioSize.collectAsStateWithLifecycle()
+    val documentSize by vm.documentSize.collectAsStateWithLifecycle()
     val transfers by vm.transfers.collectAsStateWithLifecycle()
     val totalSize by vm.totalSize.collectAsStateWithLifecycle()
     val fileCount by vm.fileCount.collectAsStateWithLifecycle()
+    val gridThumbnails by vm.gridThumbnails.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
@@ -110,8 +143,8 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     val downloadFolder by vm.downloadFolder.collectAsStateWithLifecycle()
 
     // Non-null while the preview dialog is open. Kept here (not inside a route) so
-    // it survives tab switches and both Home and My Drive can open it.
-    var previewFile by remember { mutableStateOf<com.aprax.teledrive.data.local.DriveFileEntity?>(null) }
+    // it survives tab switches and every list can open it.
+    var previewFile by remember { mutableStateOf<DriveFileEntity?>(null) }
     // Telegram's thumbnail for the file being previewed, loaded without downloading
     // it. Null means "none available (yet)" — the dialog says so rather than guessing.
     val thumbnailState by vm.thumbnail.collectAsStateWithLifecycle()
@@ -189,14 +222,14 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
     if (!splashDone) {
         SplashScreen(
             status = when (auth) {
-                is AuthState.Initializing -> "Starting Telegram…"
-                is AuthState.NotConfigured -> "Checking API credentials…"
+                is AuthState.Initializing -> "Starting Telegram..."
+                is AuthState.NotConfigured -> "Checking API credentials..."
                 else -> "Ready"
             }
         )
         return
     }
-
+    // PART_TWO
     val uploadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             // Persist read access so a retry after an app restart still resolves the URI.
@@ -206,8 +239,9 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            vm.upload(uri, encryptUploads)
-            selected = Tab.Transfers
+            // Upload into the folder the user is standing in, not always the root.
+            vm.upload(uri, encryptUploads, currentFolderId)
+            showTransfers = true
         }
     }
 
@@ -231,6 +265,19 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
         }
     }
 
+    val ready = auth is AuthState.Ready && storage is StorageState.Ready
+    val activeTransfers = transfers.count {
+        it.state == TransferState.RUNNING || it.state == TransferState.QUEUED
+    }
+    val failedTransfers = transfers.count { it.state == TransferState.FAILED }
+
+    // Leaves the folder browser at the drive root. Used when the tab changes, so
+    // coming back to My Drive never lands mid-tree by accident.
+    fun resetFolder() {
+        vm.closeFolder()
+        section = DriveSection.MyDrive
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -252,7 +299,48 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                             )
                         }
                         Spacer(Modifier.width(12.dp))
-                        Text(selected.label, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (showTransfers) "Transfers" else selected.label,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                },
+                navigationIcon = {
+                    // Back out of the transfer queue, or out of a folder, before
+                    // anything else — a single predictable place for "up".
+                    when {
+                        showTransfers -> IconButton(onClick = { showTransfers = false }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back to the drive"
+                            )
+                        }
+                        selected == Tab.MyDrive && section == DriveSection.MyDrive && currentFolderId != null ->
+                            IconButton(onClick = { vm.openFolder(parentOf(currentFolderId, breadcrumb)) }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Up one folder"
+                                )
+                            }
+                    }
+                },
+                actions = {
+                    if (ready) {
+                        IconButton(onClick = { showTransfers = !showTransfers }) {
+                            BadgedBox(
+                                badge = {
+                                    if (activeTransfers > 0) {
+                                        Badge { Text(activeTransfers.toString()) }
+                                    } else if (failedTransfers > 0) {
+                                        Badge(containerColor = MaterialTheme.colorScheme.error) {
+                                            Text(failedTransfers.toString())
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.SwapVert, contentDescription = "Transfers")
+                            }
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -262,8 +350,7 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
             )
         },
         floatingActionButton = {
-            val uploadReady = auth is AuthState.Ready && storage is StorageState.Ready
-            if (uploadReady && (selected == Tab.Home || selected == Tab.Files)) {
+            if (ready && !showTransfers && (selected == Tab.Home || selected == Tab.MyDrive)) {
                 ExtendedFloatingActionButton(
                     onClick = { uploadPicker.launch(arrayOf("*/*")) },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -278,7 +365,16 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
                 Tab.entries.forEach { tab ->
                     NavigationBarItem(
                         selected = selected == tab,
-                        onClick = { selected = tab },
+                        onClick = {
+                            if (tab == Tab.MyDrive && (selected == Tab.MyDrive) && currentFolderId != null) {
+                                // Second tap on the active tab returns to the root.
+                                resetFolder()
+                            } else if (tab != selected) {
+                                resetFolder()
+                                selected = tab
+                            }
+                            showTransfers = false
+                        },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
                         label = { Text(tab.label) }
                     )
@@ -287,123 +383,242 @@ fun TeleDriveApp(vm: DriveViewModel = viewModel()) {
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            when (selected) {
-                Tab.Home -> HomeRoute(
-                    auth = auth,
-                    storage = storage,
-                    connection = connection,
-                    files = files,
-                    transfers = transfers,
-                    totalSize = totalSize,
-                    fileCount = fileCount,
-                    profileName = profile?.displayName,
-                    busy = busy,
-                    encryptUploads = encryptUploads,
-                    onEncryptChange = { encryptUploads = it },
-                    onPickFile = { uploadPicker.launch(arrayOf("*/*")) },
-                    onBrowseFiles = { selected = Tab.Files },
-                    onPhone = vm::submitPhoneNumber,
-                    onCode = vm::submitCode,
-                    onPassword = vm::submitPassword,
-                    onRegister = vm::submitRegistration,
-                    onRetry = vm::restart,
-                    onSaveCredentials = { id, hash ->
-                        vm.clearCredentialsError()
-                        vm.saveCredentials(id, hash)
-                    },
-                    credentialsError = credentialsError,
-                    onCreateChannel = vm::createStorageChannel,
-                    onUseChannel = vm::useExistingChannel,
-                    onOpen = { previewFile = it },
-                    onDownload = { vm.download(it); selected = Tab.Transfers },
-                    onDelete = vm::delete,
-                    onRename = vm::rename
-                )
-                Tab.Files -> FilesRoute(
-                    auth = auth,
-                    files = files,
-                    onOpen = { previewFile = it },
-                    onDownload = { vm.download(it); selected = Tab.Transfers },
-                    onDelete = vm::delete,
-                    onRename = vm::rename,
-                    onDownloadMany = { list -> vm.downloadMany(list); selected = Tab.Transfers },
-                    onDeleteMany = vm::deleteMany,
-                    transfers = transfers
-                )
-                Tab.Transfers -> TransfersRoute(
+            if (showTransfers) {
+                TransfersRoute(
                     transfers = transfers,
                     onCancel = vm::cancelTransfer,
                     onRetry = vm::retryTransfer,
                     onClear = vm::clearFinishedTransfers
                 )
-                Tab.Recent -> RecentRoute(
-                    recent = recent,
-                    onFileOpen = { previewFile = it },
-                    onOpen = { selected = Tab.Files }
-                )
-                Tab.Settings -> SettingsRoute(
-                    auth = auth,
-                    storage = storage,
-                    connection = connection,
-                    profileName = profile?.displayName,
-                    profilePhone = profile?.phone,
-                    totalSize = totalSize,
-                    fileCount = fileCount,
-                    encryptUploads = encryptUploads,
-                    onEncryptChange = { encryptUploads = it },
-                    busy = busy,
-                    onLogOut = vm::logOut,
-                    credentialsAvailable = credentialsAvailable,
-                    credentialSource = credentialSource,
-                    apiIdInUse = apiIdInUse,
-                    maskedApiHash = maskedApiHash,
-                    credentialsError = credentialsError,
-                    onSaveCredentials = { id, hash ->
-                        vm.clearCredentialsError()
-                        vm.saveCredentials(id, hash)
-                    },
-                    onClearCredentials = {
-                        vm.clearCredentialsError()
-                        vm.clearCredentials()
-                    },
-                    appVersionName = vm.appVersionName,
-                    appVersionCode = vm.appVersionCode,
-                    updateState = updateState,
-                    onCheckUpdate = { updater.checkForUpdate() },
-                    onDownloadUpdate = {
-                        (updateState as? UpdateState.Available)?.let { updater.download(it.info) }
-                    },
-                    onInstallUpdate = { apk ->
-                        // Android 8+ refuses an install from an app that has not been
-                        // granted "install unknown apps", and the refusal looks like a
-                        // generic "can't open file". Ask first, explain, and let the
-                        // user come back and tap again — the APK stays downloaded.
-                        if (updater.canInstallPackages()) {
-                            runCatching { updater.install(apk) }.onFailure {
+            } else {
+                when (selected) {
+                    Tab.Home -> DashboardTab(
+                        auth = auth,
+                        storage = storage,
+                        connection = connection,
+                        ready = ready,
+                        profileName = profile?.displayName,
+                        recent = recent,
+                        totalSize = totalSize,
+                        fileCount = fileCount,
+                        folderCount = folderCount,
+                        favoriteCount = favoriteCount,
+                        trashCount = trashCount,
+                        imageSize = imageSize,
+                        videoSize = videoSize,
+                        audioSize = audioSize,
+                        documentSize = documentSize,
+                        encryptUploads = encryptUploads,
+                        onEncryptChange = { encryptUploads = it },
+                        onPickFile = { uploadPicker.launch(arrayOf("*/*")) },
+                        onNewFolder = { creatingFolder = true },
+                        onOpenFiles = {
+                            section = DriveSection.MyDrive
+                            vm.openFolder(null)
+                            selected = Tab.MyDrive
+                        },
+                        onOpenGallery = { selected = Tab.Gallery },
+                        onOpenFavorites = {
+                            section = DriveSection.Favorites
+                            vm.openFolder(null)
+                            selected = Tab.MyDrive
+                        },
+                        onOpenTrash = {
+                            section = DriveSection.Trash
+                            vm.openFolder(null)
+                            selected = Tab.MyDrive
+                        },
+                        onFileOpen = { previewFile = it },
+                        onOpenSetup = {
+                            section = DriveSection.MyDrive
+                            vm.openFolder(null)
+                            selected = Tab.MyDrive
+                        },
+                        onPhone = vm::submitPhoneNumber,
+                        onCode = vm::submitCode,
+                        onPassword = vm::submitPassword,
+                        onRegister = vm::submitRegistration,
+                        onRetry = vm::restart,
+                        onSaveCredentials = { id, hash ->
+                            vm.clearCredentialsError()
+                            vm.saveCredentials(id, hash)
+                        },
+                        credentialsError = credentialsError,
+                        busy = busy,
+                        onCreateChannel = vm::createStorageChannel,
+                        onUseChannel = vm::useExistingChannel
+                    )
+                    Tab.MyDrive -> DriveTab(
+                        section = section,
+                        onSectionChange = { next ->
+                            section = next
+                            // Favourites and trash are flat, so the folder walk
+                            // must not stay active while they are shown.
+                            vm.openFolder(null)
+                        },
+                        onOpenSetup = {
+                            section = DriveSection.MyDrive
+                            vm.openFolder(null)
+                            selected = Tab.Home
+                        },
+                        auth = auth,
+                        storage = storage,
+                        connection = connection,
+                        profileName = profile?.displayName,
+                        busy = busy,
+                        credentialsError = credentialsError,
+                        onPhone = vm::submitPhoneNumber,
+                        onCode = vm::submitCode,
+                        onPassword = vm::submitPassword,
+                        onRegister = vm::submitRegistration,
+                        onRetry = vm::restart,
+                        onSaveCredentials = { id, hash ->
+                            vm.clearCredentialsError()
+                            vm.saveCredentials(id, hash)
+                        },
+                        onCreateChannel = vm::createStorageChannel,
+                        onUseChannel = vm::useExistingChannel,
+                        rootItems = rootItems,
+                        folderItems = folderItems,
+                        breadcrumb = breadcrumb,
+                        currentFolderId = currentFolderId,
+                        onOpenFolder = { vm.openFolder(it.id) },
+                        onNavigateTo = { vm.openFolder(it) },
+                        favorites = favoriteItems,
+                        trashed = trashedItems,
+                        allFolders = allFolders,
+                        transfers = transfers,
+                        ready = ready,
+                        onRestore = vm::restoreFromTrash,
+                        onDeleteForever = vm::deletePermanently,
+                        onEmptyTrash = vm::emptyTrash,
+                        onOpen = { previewFile = it },
+                        onDownload = {
+                            vm.download(it)
+                            showTransfers = true
+                        },
+                        onToggleFavorite = vm::toggleFavorite,
+                        onTrash = vm::delete,
+                        onTrashMany = vm::deleteMany,
+                        onDownloadMany = { list ->
+                            vm.downloadMany(list)
+                            showTransfers = true
+                        },
+                        onRename = vm::rename,
+                        onCreateFolder = { name -> vm.createFolder(name, currentFolderId) },
+                        onMove = { entity, destination -> vm.moveTo(entity, destination) }
+                    )
+                    Tab.Gallery -> GalleryRoute(
+                        files = files,
+                        thumbnails = gridThumbnails,
+                        onEnsureThumbnail = vm::ensureGridThumbnail,
+                        onOpen = { previewFile = it },
+                        onDownloadMany = { list ->
+                            vm.downloadMany(list)
+                            showTransfers = true
+                        },
+                        onTrashMany = vm::deleteMany,
+                        onFavoriteMany = { list -> list.forEach { vm.toggleFavorite(it) } },
+                        ready = ready
+                    )
+                    Tab.Search -> SearchRoute(
+                        files = files,
+                        transfers = transfers,
+                        ready = ready,
+                        onOpen = { previewFile = it },
+                        onDownload = {
+                            vm.download(it)
+                            showTransfers = true
+                        },
+                        onToggleFavorite = vm::toggleFavorite,
+                        onTrash = vm::delete,
+                        onTrashMany = vm::deleteMany,
+                        onDownloadMany = { list ->
+                            vm.downloadMany(list)
+                            showTransfers = true
+                        },
+                        onBrowse = {
+                            section = DriveSection.MyDrive
+                            vm.openFolder(null)
+                            selected = Tab.MyDrive
+                        }
+                    )
+                    Tab.Settings -> SettingsRoute(
+                        auth = auth,
+                        storage = storage,
+                        connection = connection,
+                        profileName = profile?.displayName,
+                        profilePhone = profile?.phone,
+                        totalSize = totalSize,
+                        fileCount = fileCount,
+                        encryptUploads = encryptUploads,
+                        onEncryptChange = { encryptUploads = it },
+                        busy = busy,
+                        onLogOut = vm::logOut,
+                        credentialsAvailable = credentialsAvailable,
+                        credentialSource = credentialSource,
+                        apiIdInUse = apiIdInUse,
+                        maskedApiHash = maskedApiHash,
+                        credentialsError = credentialsError,
+                        onSaveCredentials = { id, hash ->
+                            vm.clearCredentialsError()
+                            vm.saveCredentials(id, hash)
+                        },
+                        onClearCredentials = {
+                            vm.clearCredentialsError()
+                            vm.clearCredentials()
+                        },
+                        appVersionName = vm.appVersionName,
+                        appVersionCode = vm.appVersionCode,
+                        updateState = updateState,
+                        onCheckUpdate = { updater.checkForUpdate() },
+                        onDownloadUpdate = {
+                            (updateState as? UpdateState.Available)?.let { updater.download(it.info) }
+                        },
+                        onInstallUpdate = { apk ->
+                            // Android 8+ refuses an install from an app that has not been
+                            // granted "install unknown apps", and the refusal looks like a
+                            // generic "can't open file". Ask first, explain, and let the
+                            // user come back and tap again — the APK stays downloaded.
+                            if (updater.canInstallPackages()) {
+                                runCatching { updater.install(apk) }.onFailure {
+                                    scope.launch {
+                                        snackbar.showSnackbar(
+                                            it.message ?: "Could not open the installer"
+                                        )
+                                    }
+                                }
+                            } else {
+                                updater.openInstallSettings()
                                 scope.launch {
                                     snackbar.showSnackbar(
-                                        it.message ?: "Could not open the installer"
+                                        "Allow \"Install unknown apps\" for TeleDrive, then tap Install update again."
                                     )
                                 }
                             }
-                        } else {
-                            updater.openInstallSettings()
-                            scope.launch {
-                                snackbar.showSnackbar(
-                                    "Allow \"Install unknown apps\" for TeleDrive, then tap Install update again."
-                                )
-                            }
-                        }
-                    },
-                    onCancelUpdate = { updater.cancelDownload() },
-                    onOpenInstallSettings = { updater.openInstallSettings() },
-                    canInstallUpdates = canInstallUpdates,
-                    downloadFolder = downloadFolder,
-                    onPickDownloadFolder = { folderPicker.launch(null) },
-                    onClearDownloadFolder = { vm.setDownloadFolder(null) }
-                )
+                        },
+                        onCancelUpdate = { updater.cancelDownload() },
+                        onOpenInstallSettings = { updater.openInstallSettings() },
+                        canInstallUpdates = canInstallUpdates,
+                        downloadFolder = downloadFolder,
+                        onPickDownloadFolder = { folderPicker.launch(null) },
+                        onClearDownloadFolder = { vm.setDownloadFolder(null) }
+                    )
+                }
             }
         }
+    }
+    // PART_NINE
+    // New folder from Home needs to know which folder is open, so the dialog lives
+    // here instead of inside a single tab.
+    if (creatingFolder) {
+        NewFolderDialog(
+            onCreate = { name ->
+                creatingFolder = false
+                vm.createFolder(name, currentFolderId)
+            },
+            onDismiss = { creatingFolder = false }
+        )
     }
 
     // Preview sits outside the Scaffold body so it can cover the bottom bar too.
@@ -452,4 +667,203 @@ private fun folderLabel(uri: android.net.Uri): String {
     val decoded = runCatching { android.net.Uri.decode(segment) }.getOrDefault(segment)
     val friendly = decoded.substringAfterLast(':').ifBlank { decoded }
     return friendly.ifBlank { uri.toString() }
+}
+
+/**
+ * The Home tab: the dashboard once the drive is usable, the two-step setup when it
+ * is not. The "is this drive ready?" question is answered once, here, instead of
+ * being repeated inside every card.
+ */
+@Composable
+private fun DashboardTab(
+    auth: AuthState,
+    storage: StorageState,
+    connection: com.aprax.teledrive.data.telegram.ConnectionState,
+    ready: Boolean,
+    profileName: String?,
+    recent: List<DriveFileEntity>,
+    totalSize: Long,
+    fileCount: Int,
+    folderCount: Int,
+    favoriteCount: Int,
+    trashCount: Int,
+    imageSize: Long,
+    videoSize: Long,
+    audioSize: Long,
+    documentSize: Long,
+    encryptUploads: Boolean,
+    onEncryptChange: (Boolean) -> Unit,
+    onPickFile: () -> Unit,
+    onNewFolder: () -> Unit,
+    onOpenFiles: () -> Unit,
+    onOpenGallery: () -> Unit,
+    onOpenFavorites: () -> Unit,
+    onOpenTrash: () -> Unit,
+    onFileOpen: (DriveFileEntity) -> Unit,
+    onOpenSetup: () -> Unit,
+    onPhone: (String) -> Unit,
+    onCode: (String) -> Unit,
+    onPassword: (String) -> Unit,
+    onRegister: (String, String) -> Unit,
+    onRetry: () -> Unit,
+    onSaveCredentials: (String, String) -> Unit,
+    credentialsError: String?,
+    busy: Boolean,
+    onCreateChannel: () -> Unit,
+    onUseChannel: (Long) -> Unit
+) {
+    if (!ready) {
+        // The real setup flow: sign in, then bind the storage channel. Shown instead
+        // of an empty dashboard, which would otherwise look like a broken drive.
+        SetupRoute(
+            auth = auth,
+            storage = storage,
+            connection = connection,
+            profileName = profileName,
+            busy = busy,
+            credentialsError = credentialsError,
+            onPhone = onPhone,
+            onCode = onCode,
+            onPassword = onPassword,
+            onRegister = onRegister,
+            onRetry = onRetry,
+            onSaveCredentials = onSaveCredentials,
+            onCreateChannel = onCreateChannel,
+            onUseChannel = onUseChannel,
+            onOpenSettings = onOpenSetup
+        )
+        return
+    }
+    DashboardRoute(
+        auth = auth,
+        storage = storage,
+        connection = connection,
+        recent = recent,
+        totalSize = totalSize,
+        fileCount = fileCount,
+        folderCount = folderCount,
+        favoriteCount = favoriteCount,
+        trashCount = trashCount,
+        imageSize = imageSize,
+        videoSize = videoSize,
+        audioSize = audioSize,
+        documentSize = documentSize,
+        encryptUploads = encryptUploads,
+        onEncryptChange = onEncryptChange,
+        onPickFile = onPickFile,
+        onNewFolder = onNewFolder,
+        onOpenFiles = onOpenFiles,
+        onOpenGallery = onOpenGallery,
+        onOpenFavorites = onOpenFavorites,
+        onOpenTrash = onOpenTrash,
+        onFileOpen = onFileOpen
+    )
+}
+
+/**
+ * The My Drive tab: the folder browser, or the setup screen when the drive cannot be
+ * read yet, so the tab never shows an empty list to a user who has not signed in.
+ */
+@Composable
+private fun DriveTab(
+    section: DriveSection,
+    onSectionChange: (DriveSection) -> Unit,
+    onOpenSetup: () -> Unit,
+    auth: AuthState,
+    storage: StorageState,
+    connection: com.aprax.teledrive.data.telegram.ConnectionState,
+    profileName: String?,
+    busy: Boolean,
+    credentialsError: String?,
+    onPhone: (String) -> Unit,
+    onCode: (String) -> Unit,
+    onPassword: (String) -> Unit,
+    onRegister: (String, String) -> Unit,
+    onRetry: () -> Unit,
+    onSaveCredentials: (String, String) -> Unit,
+    onCreateChannel: () -> Unit,
+    onUseChannel: (Long) -> Unit,
+    rootItems: List<DriveFileEntity>,
+    folderItems: List<DriveFileEntity>,
+    breadcrumb: List<DriveFileEntity>,
+    currentFolderId: String?,
+    onOpenFolder: (DriveFileEntity) -> Unit,
+    onNavigateTo: (String?) -> Unit,
+    favorites: List<DriveFileEntity>,
+    trashed: List<DriveFileEntity>,
+    allFolders: List<DriveFileEntity>,
+    transfers: List<com.aprax.teledrive.data.local.TransferEntity>,
+    ready: Boolean,
+    onRestore: (DriveFileEntity) -> Unit,
+    onDeleteForever: (DriveFileEntity) -> Unit,
+    onEmptyTrash: () -> Unit,
+    onOpen: (DriveFileEntity) -> Unit,
+    onDownload: (DriveFileEntity) -> Unit,
+    onToggleFavorite: (DriveFileEntity) -> Unit,
+    onTrash: (DriveFileEntity) -> Unit,
+    onTrashMany: (List<DriveFileEntity>) -> Unit,
+    onDownloadMany: (List<DriveFileEntity>) -> Unit,
+    onRename: (DriveFileEntity, String) -> Unit,
+    onCreateFolder: (String) -> Unit,
+    onMove: (DriveFileEntity, String?) -> Unit
+) {
+    if (!ready) {
+        SetupRoute(
+            auth = auth,
+            storage = storage,
+            connection = connection,
+            profileName = profileName,
+            busy = busy,
+            credentialsError = credentialsError,
+            onPhone = onPhone,
+            onCode = onCode,
+            onPassword = onPassword,
+            onRegister = onRegister,
+            onRetry = onRetry,
+            onSaveCredentials = onSaveCredentials,
+            onCreateChannel = onCreateChannel,
+            onUseChannel = onUseChannel,
+            onOpenSettings = onOpenSetup
+        )
+        return
+    }
+    DriveBrowserRoute(
+        section = section,
+        onSectionChange = onSectionChange,
+        rootItems = rootItems,
+        folderItems = folderItems,
+        breadcrumb = breadcrumb,
+        currentFolderId = currentFolderId,
+        onOpenFolder = onOpenFolder,
+        onNavigateTo = onNavigateTo,
+        favorites = favorites,
+        trashed = trashed,
+        onRestore = onRestore,
+        onDeleteForever = onDeleteForever,
+        onEmptyTrash = onEmptyTrash,
+        transfers = transfers,
+        ready = ready,
+        allFolders = allFolders,
+        onOpen = onOpen,
+        onDownload = onDownload,
+        onToggleFavorite = onToggleFavorite,
+        onTrash = onTrash,
+        onTrashMany = onTrashMany,
+        onDownloadMany = onDownloadMany,
+        onRename = onRename,
+        onCreateFolder = onCreateFolder,
+        onMove = onMove
+    )
+}
+
+/**
+ * Parent id of [folderId], for the "up one folder" action.
+ *
+ * Read from the breadcrumb the ViewModel already resolved from the index, so the UI
+ * never guesses a parent from a partial list.
+ */
+private fun parentOf(folderId: String?, trail: List<DriveFileEntity>): String? {
+    if (folderId == null) return null
+    val index = trail.indexOfFirst { it.id == folderId }
+    return if (index <= 0) null else trail[index - 1].id
 }
